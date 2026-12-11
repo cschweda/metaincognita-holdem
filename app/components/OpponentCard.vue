@@ -84,18 +84,17 @@ const cells = computed(() => {
       </div>
 
       <template v-if="current">
-        <div class="mt-3 flex items-baseline justify-between gap-2">
-          <div class="min-w-0 text-base leading-tight">
+        <div class="mt-2 flex items-baseline justify-between gap-2">
+          <div class="min-w-0 truncate text-base leading-tight">
             <span class="font-bold text-white">{{ current.name }}</span>
             <span class="text-gray-400"> · </span>
             <span class="font-semibold" :class="TONE[current.read.tone]">{{ current.read.label }}</span>
           </div>
           <span class="shrink-0 rounded bg-gray-800 px-1.5 py-0.5 text-[0.6rem] uppercase tracking-wider text-gray-400">{{ focusLabel }}</span>
         </div>
-        <p class="mt-1.5 text-[0.8rem] leading-relaxed text-gray-200">{{ current.read.summary }}</p>
-        <p class="mt-1 text-[0.8rem] leading-relaxed text-amber-300">{{ current.read.exploit }}</p>
+        <p class="mt-1 text-[0.8rem] leading-snug text-gray-200"><span class="mr-1 short:hidden">{{ current.read.summary }}</span><span class="text-amber-300">{{ current.read.exploit }}</span></p>
 
-        <div class="mt-2 flex items-center gap-2 text-[0.7rem] text-gray-400">
+        <div class="mt-1.5 flex items-center gap-2 text-[0.7rem] text-gray-400">
           <span class="flex gap-0.5" aria-hidden="true">
             <span
               v-for="i in 3"
@@ -107,36 +106,36 @@ const cells = computed(() => {
           {{ current.read.confidenceLabel }}
         </div>
 
-        <ul v-if="current.read.tips.length > 0" class="mt-2.5 space-y-1 border-t border-gray-700/40 pt-2.5 text-[0.78rem] leading-relaxed text-gray-300">
+        <ul v-if="current.read.tips.length > 0" class="mt-2 space-y-0.5 border-t border-gray-700/40 pt-1.5 text-[0.78rem] leading-snug text-gray-300">
           <li v-for="tip in current.read.tips" :key="tip" class="flex gap-1.5">
             <span class="text-emerald-500">›</span><span>{{ tip }}</span>
           </li>
         </ul>
 
-        <div v-if="current.stats.handsPlayed > 0" class="mt-3 grid grid-cols-3 gap-1.5">
+        <div v-if="current.stats.handsPlayed > 0" class="mt-2 grid grid-cols-3 gap-1">
           <UTooltip v-for="c in cells" :key="c.label" :text="`${c.tip} Seen ${c.n} time${c.n === 1 ? '' : 's'}.`">
-            <div class="cursor-help rounded-md bg-gray-800/60 px-2 py-1.5">
+            <div class="flex cursor-help items-baseline justify-between gap-1 rounded-md bg-gray-800/60 px-2 py-1">
               <div class="truncate text-[0.6rem] text-gray-400">{{ c.label }}</div>
-              <div class="font-mono text-sm tabular-nums" :class="c.value === '—' ? 'text-gray-400' : 'text-white'">{{ c.value }}</div>
+              <div class="shrink-0 font-mono text-xs tabular-nums" :class="c.value === '—' ? 'text-gray-400' : 'text-white'">{{ c.value }}</div>
             </div>
           </UTooltip>
         </div>
 
-        <div v-if="current.stats.shown.length > 0" class="mt-3 border-t border-gray-700/40 pt-2.5">
-          <div class="mb-1 text-[0.6rem] uppercase tracking-wider text-gray-400">Seen at showdown</div>
-          <ul class="space-y-1 text-[0.78rem] text-gray-300">
+        <div v-if="current.stats.shown.length > 0" class="mt-2 border-t border-gray-700/40 pt-1.5 short:hidden">
+          <div class="mb-0.5 text-[0.6rem] uppercase tracking-wider text-gray-400">Seen at showdown</div>
+          <ul class="space-y-0.5 text-[0.78rem] leading-snug text-gray-300">
             <li v-for="(h, i) in current.stats.shown" :key="i" class="flex justify-between gap-2">
-              <span>{{ h.note }}</span>
+              <span class="truncate" :title="h.note">{{ h.note }}</span>
               <span class="shrink-0 font-mono text-gray-400">{{ h.cards }}</span>
             </li>
           </ul>
         </div>
 
-        <button class="mt-3 text-[0.7rem] text-gray-400 underline underline-offset-2 hover:text-gray-200" @click="emit('profile', current.name)">
+        <button class="mt-1.5 text-[0.7rem] text-gray-400 underline short:mt-1 underline-offset-2 hover:text-gray-200" @click="emit('profile', current.name)">
           What {{ current.name.split(' ')[0] }} knows about you
         </button>
       </template>
-      <p v-else class="mt-3 text-xs text-gray-400">Nobody to read right now. Pick a player above to see what they have shown so far.</p>
+      <p v-else class="mt-2 text-xs text-gray-400">Nobody to read right now. Pick a player above to see what they have shown so far.</p>
     </template>
     <p v-else class="text-xs text-gray-400">No opponents at the table.</p>
   </PanelCard>

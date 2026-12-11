@@ -2,6 +2,16 @@
 @import "@nuxt/ui";
 
 /*
+ * `fit:` — the table page fills the window exactly, with no page scroll.
+ * Needs the three-column width (Tailwind's xl) and enough height for the
+ * table, the bet controls and the side panel; below either, the page stacks
+ * and scrolls as before.
+ */
+@custom-variant fit (@media (min-width: 80rem) and (min-height: 43rem));
+/* `short:` — a fitting window with little height to spare: secondary detail gives way. */
+@custom-variant short (@media (min-width: 80rem) and (min-height: 43rem) and (max-height: 54rem));
+
+/*
  * Hold'em Simulator — Global Styles
  * Casino-dark luxury theme: emerald felt, walnut rail, gold/cream accents.
  * The poker table felt stays dark emerald green in both light and dark mode.

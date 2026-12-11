@@ -62,10 +62,14 @@ describe('2. a key pressed in a dialog is not a table hotkey, and auto-deal wait
     const handler = src.slice(src.indexOf('function onGameKeydown'), src.indexOf('// Keep-alive: bind on activation'))
     expect(handler.indexOf('if (botModalOpen.value) return')).toBeGreaterThan(0)
     expect(handler.indexOf('if (botModalOpen.value) return')).toBeLessThan(handler.indexOf("k === 'a'"))
+    expect(handler.indexOf('if (panelDialog.value) return')).toBeGreaterThan(0)
+    expect(handler.indexOf('if (panelDialog.value) return')).toBeLessThan(handler.indexOf("k === 'a'"))
   })
   it('auto-deal does not deal under it, and re-arms when it closes', () => {
     expect(src).toMatch(/const canDealNext = \(\) =>\s*\n.*!botModalOpen\.value/)
-    expect(src).toMatch(/watch\(\[[^\]]*botModalOpen\], scheduleAutoDeal\)/)
+    expect(src).toMatch(/watch\(\[[^\]]*botModalOpen, panelDialog\], scheduleAutoDeal\)/)
+    // The side panel's own dialogs (full breakdown, session, ranges) count too
+    expect(src).toMatch(/const canDealNext = \(\) =>\s*\n.*!panelDialog\.value/)
   })
 })
 
