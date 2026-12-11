@@ -1251,8 +1251,11 @@ if (import.meta.dev) {
           </div>
 
           <!-- Status line: one row of fixed height under the table, so nothing
-               below it moves as the action passes around -->
-          <div class="flex min-h-[3.25rem] flex-wrap items-center justify-center gap-x-3 gap-y-2 fit:shrink-0">
+               below it moves as the action passes around. In the fitted layout
+               the height is exact, not a minimum: the table takes the height
+               left over, so a taller status line would shrink it. Anything
+               taller (a bot's thinking notes) grows upward over the gap. -->
+          <div class="relative z-10 flex min-h-[3.25rem] flex-wrap items-center justify-center gap-x-3 gap-y-2 fit:h-[3.25rem] fit:shrink-0 fit:flex-nowrap fit:items-end">
             <!-- Paused -->
             <div
               v-if="engine.paused.value"
@@ -1344,8 +1347,11 @@ if (import.meta.dev) {
 
           <!-- Action dock: the bet controls stay on screen for the whole hand
                (dimmed until it is the hero's turn); the buttons that follow a
-               hand take the same space, so the page keeps its height -->
-          <div class="flex min-h-[7.5rem] items-start justify-center fit:shrink-0">
+               hand take the same space, so the page keeps its height. In the
+               fitted layout that space is one fixed height (two rows of sizing
+               controls plus the buttons), whatever is in it, so the table above
+               never changes size between bets -->
+          <div class="flex min-h-[7.5rem] items-start justify-center fit:h-[10rem] fit:shrink-0 fit:items-end">
             <BetControls
               v-if="gs.dealt.value && gs.street.value !== 'showdown' && gs.hero.value && !gs.hero.value.folded"
               v-model:amount="raiseAmount"
@@ -1367,13 +1373,13 @@ if (import.meta.dev) {
 
             <p
               v-else-if="gs.dealt.value && gs.street.value !== 'showdown' && gs.hero.value?.folded"
-              class="self-center text-sm text-gray-400"
+              class="self-center text-sm text-gray-400 fit:mb-5 fit:self-end"
             >
               You folded. The hand plays out<template v-if="autoDeal">, then the next one is dealt</template>.
             </p>
 
           <!-- Showdown actions -->
-          <div v-else-if="gs.street.value === 'showdown'" class="flex flex-wrap items-center justify-center gap-3 self-center">
+          <div v-else-if="gs.street.value === 'showdown'" class="flex flex-wrap items-center justify-center gap-3 self-center fit:mb-1 fit:self-end">
             <template v-if="gs.heroBusted.value">
               <UButton
                 v-if="freeRebuyAllowed(careerMode, config.session.rebuyEnabled)"
