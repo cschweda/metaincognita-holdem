@@ -8,9 +8,9 @@
 
 | | |
 |---|---|
-| ![Setup Screen](public/screenshot01.jpg) | ![Showdown with Hero POV Commentary](public/screenshot02.jpg) |
-| *Setup: choose opponents, stakes, stack depth, and commentary mode* | *Showdown: Hero POV commentary, winner comparison, session stats* |
-| ![TV Broadcast Mode](public/screenshot03.jpg) | ![Bot Analysis Report](public/screenshot04.jpg) |
+| ![Setup screen](public/screenshot01.jpg) | ![Your turn at the table: coach advice, numbers and the read on the opponent who bet](public/screenshot02.jpg) |
+| *Setup: choose opponents, stakes and stack depth* | *Your turn: the coach's advice, the numbers behind it, and the read on the opponent who bet* |
+| ![TV Broadcast mode](public/screenshot03.jpg) | ![Bot Analysis Report](public/screenshot04.jpg) |
 | *TV Broadcast: Mon & Chorman call the action, all cards face-up* | *Bot Analysis: 3,000-hand simulation with observed vs target stats* |
 
 A browser-based No-Limit Texas Hold'em cash-game simulator with 27 heuristic bot opponents (7 fictional teaching bots and 20 pro-inspired personas), real-time hand analysis, live text commentary, session stats, a career ladder, and hand replay. Built for learning poker strategy through practice and observation. There is no AI model and no server: every bot decision is hand-written TypeScript running in your tab.
@@ -1206,6 +1206,13 @@ yarn dev
 
 # Dev server only: http://localhost:3000/?quickstart skips the setup screen
 # and sits down at the default table (for screenshot tools that cannot click)
+#   &demo=30            play 30 hands at 50x speed first (the hero follows the coach),
+#                       so the opponents have reads; stops at the hero's next turn
+#   &stop=flop|turn|river|showdown   where to stop after the warm-up
+#   &seed=11            seed the shuffle, so the same URL gives much the same table
+#   &commentary=tv|hero|off
+# The README screenshots are /, /?quickstart&demo=30&seed=11&stop=flop and
+# /?quickstart&demo=12&seed=9&commentary=tv&stop=turn at 1600x1000.
 
 # Run tests (66 files, 1,435 tests; includes both probe gates)
 yarn test

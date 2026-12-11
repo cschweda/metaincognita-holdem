@@ -905,6 +905,57 @@ watch(() => gs.waitingForHero.value, (isHeroTurn) => {
     })
   }
 })
+
+// ─── Dev server only: a scripted warm-up, for screenshots ──────
+// `/?quickstart&demo=12` plays twelve hands at fifty times speed with the hero
+// following the coach, then stops at the hero's next turn, so a screenshot
+// tool that cannot click can capture a table with reads on the opponents.
+//   &stop=flop|turn|river  stop at the hero's turn on that street
+//   &stop=showdown         stop at a showdown the hero is part of
+//   &seed=7                seed Math.random, so the same URL gives the same table
+// Compiled out of the production build (`import.meta.dev`).
+if (import.meta.dev) {
+  const q = new URLSearchParams(location.search)
+  const demoHands = Math.min(parseInt(q.get('demo') ?? '', 10) || 0, 300)
+  if (q.has('quickstart') && demoHands > 0) {
+    const seed = parseInt(q.get('seed') ?? '', 10)
+    if (seed) {
+      let a = seed >>> 0
+      Math.random = () => {
+        a = (a + 0x6D2B79F5) | 0
+        let t = Math.imul(a ^ (a >>> 15), 1 | a)
+        t = (t + Math.imul(t ^ (t >>> 7), 61 | t)) ^ t
+        return ((t ^ (t >>> 14)) >>> 0) / 4294967296
+      }
+    }
+    const stopAt = q.get('stop') ?? 'any'
+    const realSetTimeout = window.setTimeout.bind(window)
+    let fast = true
+    // Short waits (bot thinking, street and showdown pauses) run 50x faster;
+    // long ones (the inactivity clock) are left alone.
+    window.setTimeout = ((fn: TimerHandler, ms = 0, ...rest: unknown[]) =>
+      realSetTimeout(fn, fast && ms < 5000 ? ms / 50 : ms, ...rest)) as typeof window.setTimeout
+    const ticker = setInterval(() => {
+      if (phase.value !== 'table') return
+      const warm = session.value.handsPlayed >= demoHands
+      const finish = () => { fast = false; clearInterval(ticker) }
+      if (gs.street.value === 'showdown') {
+        if (warm && stopAt === 'showdown' && gs.hero.value && !gs.hero.value.folded && gs.activePlayers.value.length > 1) return finish()
+        if (canDealNext()) dealNewHand()
+        return
+      }
+      if (!gs.heroTurn.value) return
+      const street = gs.street.value
+      if (warm && (stopAt === 'any' || stopAt === street)) return finish()
+      const advice = coach.advice.value
+      // Once warm, stay in cheaply so the hand reaches the street asked for
+      const stayIn = warm && stopAt !== 'any' && (!advice || advice.action === 'FOLD') && gs.toCall.value <= bb.value * 4
+      if (stayIn) { if (gs.toCall.value > 0) heroCall(); else heroCheck() }
+      else if (advice) coachAct(advice.action, advice.raiseTo)
+      else heroFold()
+    }, 20)
+  }
+}
 </script>
 
 <template>
