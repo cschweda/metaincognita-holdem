@@ -168,7 +168,12 @@ function handleStart() {
 // Compiled out of the production build.
 if (import.meta.dev) {
   onMounted(() => {
-    if (new URLSearchParams(location.search).has('quickstart')) handleStart()
+    const q = new URLSearchParams(location.search)
+    if (!q.has('quickstart')) return
+    // `&commentary=tv|hero|off` picks the commentary mode
+    const c = q.get('commentary')
+    if (c === 'tv' || c === 'hero' || c === 'off') commentaryChoice.value = c
+    handleStart()
   })
 }
 </script>
