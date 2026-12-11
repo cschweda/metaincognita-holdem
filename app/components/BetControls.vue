@@ -1,10 +1,21 @@
 <script setup lang="ts">
-import { potFractionRaiseTo } from '~/utils/heroInput'
 /**
- * Hero betting controls — fold, check/call, and raise/all-in buttons,
- * with pot-fraction presets (1/4, 1/2, 3/4, pot, all-in), a raise slider,
- * and a custom exact-amount input. Disabled when it's not the hero's turn.
+ * Hero betting controls — a sizing row (what it costs to call, size presets,
+ * all-in, the coach's size, a stepper, a slider and an exact-amount box) over
+ * three large action buttons: fold, check/call, and bet/raise.
+ *
+ * The presets, the slider and the box only CHOOSE a size; the raise button
+ * (or the R key) is what puts the chips in, and it always says how many.
+ * Before the flop the presets are multiples of the big blind (or of the raise
+ * being faced); after it they are fractions of the pot.
+ *
+ * Stays on screen while the hero waits (`enabled: false` dims it and makes it
+ * inert), so the table does not jump when the turn arrives.
  */
+import { computed, watch } from 'vue'
+import { potFractionRaiseTo } from '~/utils/heroInput'
+import { callPrice } from '~/utils/handAnalysis'
+import { useChipFormat } from '~/utils/chipFormat'
 
 const props = withDefaults(defineProps<{
   pot: number
@@ -15,16 +26,15 @@ const props = withDefaults(defineProps<{
   raiseAllowed?: boolean // false when a short all-in left the hero call-or-fold only
   bb: number
   enabled?: boolean
+  street?: string // 'preflop' switches the presets to blind multiples
+  coachRaiseTo?: number | null // the coach's raise size, when it is advising a raise and may say so
 }>(), {
   enabled: true,
   heroBet: 0,
   raiseAllowed: true,
+  street: '',
+  coachRaiseTo: null,
 })
-
-// Raise amounts are raise-TO totals, so all-in is the remaining stack plus
-// what is already in front of the hero (a big blind with 198 behind and 2
-// posted is all-in to 200, not 198).
-const allInTo = computed(() => props.maxRaise + props.heroBet)
 
 const emit = defineEmits<{
   fold: []
@@ -33,17 +43,25 @@ const emit = defineEmits<{
   raise: [amount: number]
 }>()
 
+const fmt = useChipFormat()
+
+// Raise amounts are raise-TO totals, so all-in is the remaining stack plus
+// what is already in front of the hero (a big blind with 198 behind and 2
+// posted is all-in to 200, not 198).
+const allInTo = computed(() => props.maxRaise + props.heroBet)
+const clamp = (n: number) => Math.min(Math.max(n, props.minRaise), allInTo.value)
+
 // Default raise to half-pot (clamped to min/max) — more useful than min-raise on big pots
 function defaultRaise(): number {
-  const halfPot = potFractionRaiseTo({ pot: props.pot, toCall: props.toCall, heroBet: props.heroBet }, 0.5)
-  return Math.min(Math.max(halfPot, props.minRaise), allInTo.value)
+  return clamp(potFractionRaiseTo({ pot: props.pot, toCall: props.toCall, heroBet: props.heroBet }, 0.5))
 }
 
-const raiseAmount = ref(defaultRaise())
-const customInput = ref('')
-const showCustom = ref(false)
+// The chosen raise-to. The table page binds it so the R key raises what the
+// button shows; without a binding it is local state.
+const raiseAmount = defineModel<number>('amount', { default: 0 })
+if (!raiseAmount.value) raiseAmount.value = defaultRaise()
 
-// Reset raise amount to a sensible default when the situation changes
+// Reset to a sensible default when the situation changes
 watch(() => [props.minRaise, allInTo.value, props.pot], () => {
   raiseAmount.value = defaultRaise()
 })
@@ -51,229 +69,205 @@ watch(() => [props.minRaise, allInTo.value, props.pot], () => {
 const canCheck = computed(() => props.toCall === 0)
 const canRaise = computed(() => props.raiseAllowed && props.maxRaise > props.toCall)
 const isAllIn = computed(() => raiseAmount.value >= allInTo.value)
+const callAmount = computed(() => Math.min(props.toCall, props.maxRaise))
+const potOddsPct = computed(() => {
+  const price = callPrice(props.pot, props.toCall, props.maxRaise)
+  return price ? Math.round(price.neededPct) : null
+})
 
-// Pot-fraction presets
-const presets = computed(() => {
-  const fractions = [
-    { label: '¼ Pot', mult: 0.25 },
-    { label: '½ Pot', mult: 0.5 },
-    { label: '¾ Pot', mult: 0.75 },
-    { label: 'Pot', mult: 1.0 },
-  ]
-  return fractions.map(f => {
-    const raw = potFractionRaiseTo({ pot: props.pot, toCall: props.toCall, heroBet: props.heroBet }, f.mult)
-    const clamped = Math.min(Math.max(raw, props.minRaise), allInTo.value)
-    const isClamped = raw < props.minRaise // true if the fraction was below min-raise
-    return { ...f, amount: clamped, raw, isClamped, disabled: clamped > allInTo.value }
+interface Preset { label: string; amount: number; raw: number; tooLow: boolean; hint: string }
+
+const presets = computed<Preset[]>(() => {
+  const make = (label: string, raw: number, what: string): Preset => ({
+    label, raw, amount: clamp(raw), tooLow: raw < props.minRaise,
+    hint: raw < props.minRaise
+      ? `${what} (${fmt(raw)}) is below the minimum raise of ${fmt(props.minRaise)}`
+      : `${what}: ${fmt(clamp(raw))}`,
   })
+  if (props.street === 'preflop') {
+    const currentBet = props.heroBet + props.toCall
+    // Unraised pot: multiples of the big blind. Facing a raise: multiples of it.
+    const base = currentBet > props.bb ? currentBet : props.bb
+    const of = currentBet > props.bb ? 'the raise' : 'the big blind'
+    return [2.5, 3, 4].map(m => make(`${m}×`, Math.round(m * base * 100) / 100, `${m} times ${of}`))
+  }
+  const state = { pot: props.pot, toCall: props.toCall, heroBet: props.heroBet }
+  return [
+    { label: '⅓', mult: 1 / 3, what: 'A third of the pot' },
+    { label: '½', mult: 0.5, what: 'Half the pot' },
+    { label: '¾', mult: 0.75, what: 'Three quarters of the pot' },
+    { label: 'Pot', mult: 1, what: 'The pot' },
+  ].map(f => make(f.label, potFractionRaiseTo(state, f.mult), f.what))
 })
 
 function setRaise(amount: number) {
-  raiseAmount.value = Math.min(Math.max(amount, props.minRaise), allInTo.value)
-  showCustom.value = false
+  raiseAmount.value = clamp(amount)
 }
 
-function raisePreset(amount: number) {
-  const clamped = Math.min(Math.max(amount, props.minRaise), allInTo.value)
-  raiseAmount.value = clamped
-  emit('raise', clamped)
+function step(dir: 1 | -1) {
+  setRaise(raiseAmount.value + dir * props.bb)
 }
 
-function applyCustom() {
-  const val = parseFloat(customInput.value)
-  if (!isNaN(val) && val >= props.minRaise) {
-    setRaise(val)
-  }
-  showCustom.value = false
-}
-
-function handleFold() {
-  emit('fold')
+function onExactInput(e: Event) {
+  const val = parseFloat((e.target as HTMLInputElement).value)
+  if (!isNaN(val)) setRaise(val)
+  ;(e.target as HTMLInputElement).value = String(raiseAmount.value)
 }
 
 function handleCheckCall() {
-  if (canCheck.value) {
-    emit('check')
-  } else {
-    emit('call', Math.min(props.toCall, props.maxRaise))
-  }
+  if (canCheck.value) emit('check')
+  else emit('call', callAmount.value)
 }
 
-function handleRaise() {
-  emit('raise', raiseAmount.value)
-}
-
-function formatAmount(n: number): string {
-  if (n >= 10000) return `$${(n / 1000).toFixed(1)}k`
-  if (n >= 1000) return `$${(n / 1000).toFixed(n % 1000 === 0 ? 0 : 1)}k`
-  if (Number.isInteger(n)) return `$${n}`
-  return `$${n.toFixed(2)}`
-}
+const raiseVerb = computed(() => (isAllIn.value ? 'All-in' : canCheck.value && props.street !== 'preflop' ? 'Bet' : 'Raise to'))
 </script>
 
 <template>
   <div
-    class="w-full max-w-3xl mx-auto rounded-xl border border-gray-700/50 bg-gray-900/80 backdrop-blur-sm p-4 space-y-3 transition-opacity"
-    :class="enabled ? 'opacity-100' : 'opacity-40 pointer-events-none'"
+    class="w-full max-w-3xl mx-auto space-y-2.5 transition-opacity"
+    :class="enabled ? 'opacity-100' : 'opacity-45 pointer-events-none'"
+    :inert="!enabled"
   >
-    <!-- Row 1: Main action buttons -->
-    <div class="flex gap-2">
-      <UTooltip text="Surrender your hand" class="flex-1">
-        <button
-          class="w-full py-3 rounded-lg font-bold text-sm uppercase tracking-wide transition-all active:scale-[0.97] bg-red-900/60 hover:bg-red-800/80 text-red-200 border border-red-700/40"
-          @click="handleFold"
-        >
-          Fold
-        </button>
-      </UTooltip>
-
-      <!-- Check / Call -->
-      <UTooltip
-        :text="canCheck
-          ? 'Pass the action — no chips needed'
-          : `Match the current bet of ${formatAmount(Math.min(toCall, maxRaise))}${toCall >= maxRaise ? ' (all your remaining chips)' : ''}`"
-        class="flex-1"
-      >
-        <button
-          class="w-full py-3 rounded-lg font-bold text-sm uppercase tracking-wide transition-all
-                 active:scale-[0.97]"
-          :class="canCheck
-            ? 'bg-gray-700/60 hover:bg-gray-600/80 text-gray-200 border border-gray-600/40'
-            : 'bg-blue-900/60 hover:bg-blue-800/80 text-blue-200 border border-blue-700/40'"
-          @click="handleCheckCall"
-        >
-          <template v-if="canCheck">Check</template>
-          <template v-else>
-            Call <span class="tabular-nums">{{ formatAmount(Math.min(toCall, maxRaise)) }}</span>
-            <span v-if="toCall >= maxRaise" class="text-xs opacity-70 ml-1">(all-in)</span>
+    <!-- Sizing row -->
+    <div class="flex flex-wrap items-center gap-x-2 gap-y-2">
+      <div class="mr-auto text-sm text-gray-400 whitespace-nowrap">
+        <template v-if="!canCheck">
+          To call <span class="font-semibold text-white tabular-nums">{{ fmt(callAmount) }}</span>
+          <template v-if="potOddsPct !== null">
+            · Pot odds <span class="font-semibold text-white tabular-nums">{{ potOddsPct }}%</span>
           </template>
-        </button>
-      </UTooltip>
+        </template>
+        <template v-else>Nothing to call</template>
+      </div>
 
-      <!-- Raise / Bet / All-In -->
-      <UTooltip
-        v-if="canRaise"
-        :text="isAllIn
-          ? `Push all your chips in — ${formatAmount(allInTo)}`
-          : `Increase the bet to ${formatAmount(raiseAmount)} (min ${formatAmount(minRaise)})`"
-        class="flex-1"
-      >
-        <button
-          class="w-full py-3 rounded-lg font-bold text-sm uppercase tracking-wide transition-all
-                 bg-green-900/60 hover:bg-green-800/80 text-green-200 border border-green-700/40
-                 active:scale-[0.97]"
-          @click="handleRaise"
-        >
-          <template v-if="isAllIn">
-            All-In <span class="tabular-nums">{{ formatAmount(allInTo) }}</span>
-          </template>
-          <template v-else>
-            Raise <span class="tabular-nums">{{ formatAmount(raiseAmount) }}</span>
-          </template>
-        </button>
-      </UTooltip>
-    </div>
-
-    <!-- Row 2: Raise presets + custom (only when raising is possible) -->
-    <div v-if="canRaise" class="space-y-2">
-      <!-- Preset buttons (primary raise interaction) -->
-      <div class="flex gap-2">
-        <UTooltip
-          v-for="preset in presets"
-          :key="preset.label"
-          :text="preset.isClamped
-            ? `${preset.label} (${formatAmount(preset.raw)}) is below the min-raise of ${formatAmount(minRaise)}`
-            : `Raise to ${formatAmount(preset.amount)}`"
-          class="flex-1"
-        >
+      <template v-if="canRaise">
+        <UTooltip v-for="preset in presets" :key="preset.label" :text="preset.hint">
           <button
-            class="w-full py-2.5 rounded-lg text-sm font-bold transition-all border
-                   active:scale-[0.97]"
+            class="h-9 min-w-11 rounded-lg border px-2.5 text-sm font-semibold transition-all active:scale-[0.97]"
             :class="[
-              raiseAmount === preset.amount
-                ? 'bg-green-700/70 text-green-100 border-green-500/60 shadow-sm shadow-green-500/10'
-                : 'bg-gray-800/70 text-gray-200 border-gray-700/50 hover:bg-gray-700/70 hover:border-gray-600/50',
-              preset.isClamped ? 'opacity-40 cursor-not-allowed' : '',
+              raiseAmount === preset.amount && !preset.tooLow
+                ? 'border-emerald-500/70 bg-emerald-700/40 text-white'
+                : 'border-gray-700/60 bg-gray-800/70 text-gray-200 hover:border-gray-500',
+              preset.tooLow ? 'cursor-not-allowed opacity-40' : '',
             ]"
-            :disabled="preset.isClamped"
-            @click="!preset.isClamped && raisePreset(preset.amount)"
+            :disabled="preset.tooLow"
+            @click="setRaise(preset.amount)"
           >
             {{ preset.label }}
-            <span class="block text-xs opacity-70 mt-0.5 tabular-nums font-mono">{{ formatAmount(preset.raw) }}</span>
           </button>
         </UTooltip>
 
-        <!-- All-in button -->
-        <UTooltip :text="`Go all-in for ${formatAmount(allInTo)}`" class="flex-1">
+        <UTooltip :text="`Everything: ${fmt(allInTo)}`">
           <button
-            class="w-full py-2.5 rounded-lg text-sm font-bold transition-all border
-                   active:scale-[0.97]"
-            :class="raiseAmount === allInTo
-              ? 'bg-amber-700/70 text-amber-100 border-amber-500/60 shadow-sm shadow-amber-500/10'
-              : 'bg-gray-800/70 text-gray-200 border-gray-700/50 hover:bg-gray-700/70'"
-            @click="raisePreset(allInTo)"
+            data-size="all-in"
+            class="h-9 rounded-lg border px-2.5 text-sm font-semibold transition-all active:scale-[0.97]"
+            :class="isAllIn
+              ? 'border-amber-500/70 bg-amber-700/40 text-white'
+              : 'border-gray-700/60 bg-gray-800/70 text-gray-200 hover:border-gray-500'"
+            @click="setRaise(allInTo)"
           >
-            All-In
-            <span class="block text-[0.6rem] opacity-60 mt-0.5 tabular-nums">{{ formatAmount(allInTo) }}</span>
+            All-in
           </button>
         </UTooltip>
-      </div>
 
-      <!-- Slider -->
-      <div class="flex items-center gap-3">
-        <span class="text-[0.65rem] text-gray-500 w-16 text-right font-mono tabular-nums">{{ formatAmount(minRaise) }}</span>
-        <input
-          v-model.number="raiseAmount"
-          type="range"
-          :min="minRaise"
-          :max="allInTo"
-          :step="bb"
-          class="flex-1 h-2 appearance-none rounded-full bg-gray-700 cursor-pointer
-                 [&::-webkit-slider-thumb]:appearance-none [&::-webkit-slider-thumb]:w-4 [&::-webkit-slider-thumb]:h-4
-                 [&::-webkit-slider-thumb]:rounded-full [&::-webkit-slider-thumb]:bg-green-500
-                 [&::-webkit-slider-thumb]:border-2 [&::-webkit-slider-thumb]:border-green-300
-                 [&::-webkit-slider-thumb]:shadow-md [&::-webkit-slider-thumb]:cursor-pointer"
-        />
-        <span class="text-[0.65rem] text-gray-500 w-16 font-mono tabular-nums">{{ formatAmount(allInTo) }}</span>
-      </div>
+        <UTooltip v-if="coachRaiseTo" :text="`The coach's size: ${fmt(coachRaiseTo)}`">
+          <button
+            class="h-9 rounded-lg border px-2.5 text-sm font-semibold transition-all active:scale-[0.97]"
+            :class="raiseAmount === clamp(coachRaiseTo)
+              ? 'border-emerald-500/70 bg-emerald-700/40 text-white'
+              : 'border-emerald-700/60 bg-gray-800/70 text-emerald-200 hover:border-emerald-500'"
+            @click="setRaise(coachRaiseTo)"
+          >
+            Coach size
+          </button>
+        </UTooltip>
 
-      <!-- Current raise display + min-raise indicator + custom input toggle -->
-      <div class="flex items-center justify-between">
-        <div class="text-sm">
-          <span class="text-gray-400">Raise to: </span>
-          <span class="text-green-400 font-bold font-mono tabular-nums">{{ formatAmount(raiseAmount) }}</span>
-          <span v-if="isAllIn" class="text-amber-400 text-xs ml-1">(all-in)</span>
-          <span class="text-gray-600 text-[0.6rem] ml-2">min {{ formatAmount(minRaise) }}</span>
+        <div class="flex items-center gap-1.5">
+          <button
+            class="h-9 w-9 rounded-lg border border-gray-700/60 bg-gray-800/70 text-lg leading-none text-gray-200 hover:border-gray-500 active:scale-[0.97]"
+            aria-label="Smaller raise"
+            @click="step(-1)"
+          >
+            −
+          </button>
+          <input
+            v-model.number="raiseAmount"
+            type="range"
+            :min="minRaise"
+            :max="allInTo"
+            :step="bb"
+            aria-label="Raise size"
+            class="h-2 w-24 sm:w-36 cursor-pointer appearance-none rounded-full bg-gray-700
+                   [&::-webkit-slider-thumb]:h-4 [&::-webkit-slider-thumb]:w-4 [&::-webkit-slider-thumb]:appearance-none
+                   [&::-webkit-slider-thumb]:cursor-pointer [&::-webkit-slider-thumb]:rounded-full
+                   [&::-webkit-slider-thumb]:border-2 [&::-webkit-slider-thumb]:border-emerald-300 [&::-webkit-slider-thumb]:bg-emerald-500"
+          >
+          <button
+            class="h-9 w-9 rounded-lg border border-gray-700/60 bg-gray-800/70 text-lg leading-none text-gray-200 hover:border-gray-500 active:scale-[0.97]"
+            aria-label="Bigger raise"
+            @click="step(1)"
+          >
+            +
+          </button>
+          <label class="flex h-9 items-center gap-1 rounded-lg border border-gray-700/60 bg-gray-800/70 px-2 text-sm text-gray-400 focus-within:border-emerald-500/60">
+            $
+            <input
+              type="number"
+              :value="raiseAmount"
+              :min="minRaise"
+              :max="allInTo"
+              :step="bb"
+              aria-label="Exact raise amount in dollars"
+              class="w-16 bg-transparent text-right font-mono text-white tabular-nums focus:outline-none [appearance:textfield] [&::-webkit-inner-spin-button]:appearance-none"
+              @change="onExactInput"
+              @keyup.enter="onExactInput"
+            >
+          </label>
         </div>
-        <button
-          class="text-xs text-gray-400 hover:text-gray-200 underline underline-offset-2 transition-colors"
-          @click="showCustom = !showCustom"
-        >
-          {{ showCustom ? 'hide' : 'exact amount' }}
-        </button>
-      </div>
+      </template>
+    </div>
 
-      <!-- Custom amount input -->
-      <div v-if="showCustom" class="flex gap-2">
-        <input
-          v-model="customInput"
-          type="number"
-          :min="minRaise"
-          :max="allInTo"
-          :step="bb"
-          :placeholder="`${minRaise} – ${allInTo}`"
-          class="flex-1 bg-gray-800 border border-gray-600 rounded-md px-3 py-1.5 text-sm text-white
-                 placeholder-gray-500 focus:outline-none focus:border-green-500/50"
-          @keyup.enter="applyCustom"
-        />
-        <button
-          class="px-4 py-1.5 rounded-md bg-green-700/60 text-green-200 text-sm font-semibold
-                 border border-green-600/40 hover:bg-green-600/60 active:scale-[0.97] transition-all"
-          @click="applyCustom"
-        >
-          Set
-        </button>
-      </div>
+    <!-- Action buttons -->
+    <div class="grid gap-2 sm:gap-3" :class="canRaise ? 'grid-cols-3' : 'grid-cols-2'">
+      <button
+        data-action="fold"
+        class="flex h-14 sm:h-16 items-center justify-center gap-2 rounded-xl border border-red-500/40 bg-red-800/80 text-lg sm:text-xl font-bold text-red-50 shadow-lg shadow-black/30 transition-all hover:bg-red-700/90 active:scale-[0.98]"
+        title="Give up the hand"
+        @click="emit('fold')"
+      >
+        Fold <kbd class="hidden sm:inline rounded bg-black/30 px-1.5 py-0.5 text-[0.65rem] font-semibold text-red-200">F</kbd>
+      </button>
+
+      <button
+        data-action="call"
+        class="flex h-14 sm:h-16 items-center justify-center gap-2 rounded-xl border text-lg sm:text-xl font-bold shadow-lg shadow-black/30 transition-all active:scale-[0.98]"
+        :class="canCheck
+          ? 'border-gray-500/40 bg-gray-700/80 text-gray-50 hover:bg-gray-600/90'
+          : 'border-blue-400/40 bg-blue-700/85 text-blue-50 hover:bg-blue-600/90'"
+        :title="canCheck ? 'Pass the action: no chips needed' : `Match the bet${toCall >= maxRaise ? ' with all your chips' : ''}`"
+        @click="handleCheckCall"
+      >
+        <template v-if="canCheck">Check</template>
+        <template v-else>
+          Call <span class="tabular-nums">{{ fmt(callAmount) }}</span>
+          <span v-if="toCall >= maxRaise" class="text-xs font-semibold opacity-80">all-in</span>
+        </template>
+        <kbd class="hidden sm:inline rounded bg-black/30 px-1.5 py-0.5 text-[0.65rem] font-semibold opacity-80">C</kbd>
+      </button>
+
+      <button
+        v-if="canRaise"
+        data-action="raise"
+        class="flex h-14 sm:h-16 items-center justify-center gap-2 rounded-xl border text-lg sm:text-xl font-bold shadow-lg shadow-black/30 transition-all active:scale-[0.98]"
+        :class="isAllIn
+          ? 'border-amber-400/50 bg-amber-600/90 text-amber-50 hover:bg-amber-500'
+          : 'border-emerald-400/40 bg-emerald-600/90 text-emerald-50 hover:bg-emerald-500'"
+        :title="`Minimum ${fmt(minRaise)}, all-in ${fmt(allInTo)}`"
+        @click="emit('raise', raiseAmount)"
+      >
+        {{ raiseVerb }} <span class="tabular-nums">{{ fmt(raiseAmount) }}</span>
+        <kbd class="hidden sm:inline rounded bg-black/30 px-1.5 py-0.5 text-[0.65rem] font-semibold opacity-80">R</kbd>
+      </button>
     </div>
   </div>
 </template>

@@ -1,26 +1,30 @@
 <script setup lang="ts">
 /**
- * Real-time stats panel — shows hand analysis (made hand, draws, outs, equity),
- * preflop ranges, hand improvement probabilities, action recommendations,
- * opponent tracked stats (VPIP/PFR/AF/WTSD), session summary, and
- * provides export (JSON/CSV) and session-reset controls.
+ * The table's side panel — a stack of collapsible cards: the result of the
+ * hand just played, the coach, the numbers behind the hero's hand (equity,
+ * pot odds, outs, stack-to-pot, with the full breakdown one click away), the
+ * opponent in focus, the hand log, session summary and export, and the
+ * preflop range charts. The table page owns the analysis and the advice;
+ * this only lays them out.
  */
 import type { Card } from '~/utils/cards'
 import { displayCard, RANK_DISPLAY, SUIT_SYMBOLS } from '~/utils/cards'
-import config from '@config'
-import { HAND_RANK_NAMES, type HandAnalysis, analyzeHand, callPrice } from '~/utils/handAnalysis'
+import { HAND_RANK_NAMES, type HandAnalysis, callPrice } from '~/utils/handAnalysis'
+import type { CoachAdvice, CoachAction } from '~/utils/coach'
+import type { CoachMode, CoachReviewEntry } from '~/components/CoachCard.vue'
+import type { OpponentEntry } from '~/components/OpponentCard.vue'
+import { useChipFormat } from '~/utils/chipFormat'
 import { getRelevantRanges, getActionRange, categorizeHands } from '~/utils/ranges'
 
-interface PlayerStat {
-  name: string
-  handsPlayed: number
-  vpip: number
-  pfr: number
-  af: number
-  wtsd: number
-}
-
 const props = defineProps<{
+  analysis: HandAnalysis | null // the hero's hand, analysed by the table page (one Monte Carlo pass for the whole panel)
+  coachMode: CoachMode
+  advice: CoachAdvice | null
+  reviews: readonly CoachReviewEntry[]
+  tally: { match: number; close: number; differs: number }
+  opponents: readonly OpponentEntry[]
+  focus: { name: string | null; label: string; pinned: boolean }
+  handLog: readonly string[]
   holeCards: [Card, Card] | null
   community: Card[]
   street: string
@@ -29,8 +33,6 @@ const props = defineProps<{
   pot?: number
   toCall?: number
   heroChips?: number
-  bb?: number // big blind; falls back to the session's stake level
-  playerStats?: PlayerStat[]
   heroTurn?: boolean
   heroFolded?: boolean
   heroWon?: boolean
@@ -57,49 +59,19 @@ const props = defineProps<{
 }>()
 
 const emit = defineEmits<{
-  fold: []
-  check: []
-  call: [amount: number]
+  act: [action: CoachAction, amount?: number]
+  'update:coachMode': [mode: CoachMode]
+  pin: [name: string | null]
+  profile: [name: string]
   exportJson: []
   exportCsv: []
   resetSession: []
 }>()
 
-function handleActionClick() {
-  if (!props.heroTurn || !analysis.value) return
-  const action = analysis.value.action
-  if (action === 'FOLD') emit('fold')
-  else if (action === 'CHECK') emit('check')
-  else if (action === 'CALL') emit('call', props.toCall || 0)
-}
-
-const isClickableAction = computed(() => {
-  if (!props.heroTurn || !analysis.value) return false
-  return ['FOLD', 'CHECK', 'CALL'].includes(analysis.value.action)
-})
-
-// ─── Hand Analysis ─────────────────────────────────────────────
-// The big blind tells a preflop raise from a limp
-const bigBlind = computed(() =>
-  props.bb ?? config.stakes.find(s => s.level === props.sessionStats?.stakeLevel)?.bb)
-
-const analysis = computed<HandAnalysis | null>(() => {
-  if (!props.holeCards) return null
-  // Real pot and call amounts: the recommendation compares equity to the
-  // price of the call, so it re-runs when the bet in front of you changes
-  // (a ~1 ms Monte Carlo pass — a few times per street).
-  return analyzeHand(
-    props.holeCards,
-    props.community,
-    props.street,
-    props.numOpponents,
-    props.position,
-    props.toCall ?? 0,
-    undefined,
-    props.pot ?? 0,
-    { heroChips: props.heroChips, bb: bigBlind.value },
-  )
-})
+const fmt = useChipFormat()
+const analysis = computed(() => props.analysis)
+// The full breakdown under the four tiles: open it once and it stays open
+const showDetails = ref(false)
 
 // ─── Out Cards (specific cards that complete each draw) ────────
 // detectDraws already lists the physical out cards per draw; just format them.
@@ -216,6 +188,11 @@ const expectedValue = computed<number | null>(() => {
   return ev
 })
 
+// Facing a postflop bet the headline win chance is the discounted figure,
+// the same one the pot-odds verdict and the coach use.
+const facingBetEquity = computed(() => !!analysis.value && !!potOdds.value && analysis.value.equityVsRange < analysis.value.equity)
+const hasOuts = computed(() => !!analysis.value && analysis.value.totalOuts > 0 && ['flop', 'turn'].includes(props.street))
+
 // ─── SPR (Stack-to-Pot Ratio) ──────────────────────────────────
 const spr = computed(() => {
   const pot = props.pot || 1
@@ -244,28 +221,6 @@ const equityColor = computed(() => {
   return 'text-red-400'
 })
 
-const actionColor = computed(() => {
-  if (!analysis.value) return 'bg-gray-700'
-  switch (analysis.value.action) {
-    case 'RAISE': return 'bg-green-600'
-    case 'CALL': return 'bg-yellow-600'
-    case 'CHECK': return 'bg-gray-600'
-    case 'FOLD': return 'bg-red-600'
-  }
-})
-
-// Adjust recommendation label: RAISE → ALL-IN when stack can't cover a raise
-const displayAction = computed(() => {
-  if (!analysis.value) return ''
-  const action = analysis.value.action
-  const chips = props.heroChips || 0
-  const call = props.toCall || 0
-  // If RAISE or CALL would cost the entire stack, show ALL-IN
-  if ((action === 'RAISE' || action === 'CALL') && call >= chips && chips > 0) return 'ALL-IN'
-  if (action === 'RAISE' && chips <= call * 1.5) return 'ALL-IN' // can't meaningfully raise
-  return action
-})
-
 const positionTooltip = computed(() => {
   const pos = props.position
   if (pos.includes('BTN') || pos === 'D' || pos.includes('D/')) {
@@ -278,26 +233,6 @@ const positionTooltip = computed(() => {
   if (pos.startsWith('MP')) return 'Middle Position — play solid hands. Tighter than late position, wider than UTG.'
   return `Position: ${pos}`
 })
-
-// Color for the recommendation reasoning text
-const reasoningColor = computed(() => {
-  if (!analysis.value) return 'text-gray-300'
-  const eq = analysis.value.equity
-  const action = analysis.value.action
-  // Green: strong position, confident play
-  if (action === 'RAISE' && eq >= 55) return 'text-green-400'
-  if (action === 'RAISE') return 'text-green-400/80'
-  // Yellow: marginal, proceed with caution
-  if (action === 'CALL') return 'text-yellow-400/80'
-  if (action === 'CHECK' && eq >= 40) return 'text-yellow-400/70'
-  if (action === 'CHECK') return 'text-gray-400'
-  // Red: weak, not recommended to continue
-  if (action === 'FOLD') return 'text-red-400/80'
-  return 'text-gray-300'
-})
-
-// ─── Tabs ──────────────────────────────────────────────────────
-const activeTab = ref<'hand' | 'ranges' | 'opponents' | 'session'>('hand')
 
 function formatHoleCards(cards: [Card, Card]): string {
   return `${displayCard(cards[0])} ${displayCard(cards[1])}`
@@ -313,47 +248,121 @@ function isInRange(hands: string[]): boolean {
   const suffix = a.suit === b.suit ? 's' : 'o'
   return hands.includes(`${r1}${r2}${suffix}`)
 }
-
-function formatStatPct(val: number): string {
-  return `${Math.round(val)}%`
-}
-
-function vpipLabel(vpip: number): string {
-  if (vpip < 18) return 'Tight'
-  if (vpip < 26) return 'Solid'
-  if (vpip < 34) return 'Loose'
-  return 'Very loose'
-}
-
-function afLabel(af: number): string {
-  if (af < 0.8) return 'Passive'
-  if (af < 1.5) return 'Balanced'
-  if (af < 2.5) return 'Aggressive'
-  return 'Hyper-aggressive'
-}
 </script>
 
 <template>
-  <div class="w-full bg-gray-900/80 backdrop-blur-sm border border-gray-700/50 rounded-xl overflow-clip text-sm h-[min(calc(100vh-6rem),800px)] flex flex-col">
-    <!-- Tab bar -->
-    <div class="flex border-b border-gray-700/50 shrink-0">
-      <button
-        v-for="tab in (['hand', 'session', 'ranges', 'opponents'] as const)"
-        :key="tab"
-        class="flex-1 py-2 text-xs font-semibold uppercase tracking-wider transition-colors"
-        :class="activeTab === tab
-          ? 'text-white bg-gray-800/60 border-b-2 border-green-500'
-          : 'text-gray-500 hover:text-gray-300'"
-        @click="activeTab = tab"
-      >
-        {{ tab === 'hand' ? 'Live' : tab === 'session' ? 'Session' : tab === 'ranges' ? 'Ranges' : 'Table' }}
-      </button>
-    </div>
+  <div class="w-full space-y-3">
+    <!-- Result of the hand just played -->
+    <PanelCard v-if="street === 'showdown' && analysis && holeCards" id="result" title="Result">
+      <div class="space-y-3">
+            <!-- Result banner -->
+            <div
+              class="rounded-lg px-4 py-3 text-center"
+              :class="heroWon ? 'bg-green-600/30 border border-green-500/30' : heroFolded ? 'bg-gray-700/30 border border-gray-600/30' : 'bg-red-600/20 border border-red-500/20'"
+            >
+              <div class="text-2xl font-bold" :class="heroWon ? 'text-green-400' : heroFolded ? 'text-gray-400' : 'text-red-400'">
+                {{ heroWon ? 'YOU WIN' : heroFolded ? 'YOU FOLDED' : 'YOU LOSE' }}
+              </div>
+            </div>
 
-    <!-- Pinned: Your Hand + Recommendation (Live tab only) -->
-    <div v-if="activeTab === 'hand' && analysis && holeCards" class="p-4 pb-0 space-y-3 shrink-0 overflow-hidden border-b border-gray-700/30">
-      <!-- Hero's Hand -->
-      <div>
+            <!-- All showdown hands -->
+            <div v-if="showdownPlayers && showdownPlayers.length > 0" class="flex flex-wrap gap-2">
+              <div
+                v-for="sp in showdownPlayers"
+                :key="sp.name"
+                class="flex-1 min-w-[120px] rounded-lg p-3"
+                :class="sp.isWinner
+                  ? 'bg-green-900/20 border border-green-700/30'
+                  : sp.isHero
+                    ? 'bg-red-900/15 border border-red-800/20'
+                    : 'bg-gray-800/40 border border-gray-700/20'"
+              >
+                <div class="text-[0.6rem] uppercase mb-1" :class="sp.isWinner ? 'text-green-400/70' : sp.isHero ? 'text-red-400/70' : 'text-gray-400/70'">
+                  {{ sp.name }}{{ sp.isWinner ? ' ✓' : '' }}
+                </div>
+                <div class="text-sm font-mono text-white">{{ sp.cards }}</div>
+                <div v-if="sp.hand" class="text-xs text-gray-300 mt-1">{{ sp.hand }}</div>
+                <div v-if="sp.isHero && !heroWon" class="text-red-400 font-mono font-bold text-sm mt-1">{{ (heroNetProfit || 0) >= 0 ? '+' : '' }}${{ heroNetProfit || 0 }}</div>
+                <div v-if="sp.isWinner" class="text-green-400 font-mono font-bold text-sm mt-1">+${{ winAmount || 0 }}</div>
+              </div>
+            </div>
+            <!-- Fallback: old 2-player comparison when showdownPlayers not provided -->
+            <div v-else-if="winnerName && !heroWon && !heroFolded" class="grid grid-cols-2 gap-2">
+              <div class="bg-red-900/15 border border-red-800/20 rounded-lg p-3">
+                <div class="text-[0.6rem] text-red-400/70 uppercase mb-1">Your Hand</div>
+                <div v-if="holeCards" class="text-sm font-mono text-white">{{ formatHoleCards(holeCards) }}</div>
+                <div v-if="analysis?.handDescription" class="text-xs text-gray-300 mt-1">{{ analysis.handDescription }}</div>
+                <div class="text-red-400 font-mono font-bold text-sm mt-1">{{ (heroNetProfit || 0) >= 0 ? '+' : '' }}${{ heroNetProfit || 0 }}</div>
+              </div>
+              <div class="bg-green-900/15 border border-green-800/20 rounded-lg p-3">
+                <div class="text-[0.6rem] text-green-400/70 uppercase mb-1">{{ winnerName }}</div>
+                <div v-if="winnerCards" class="text-sm font-mono text-white">{{ winnerCards }}</div>
+                <div v-if="winnerHand" class="text-xs text-gray-300 mt-1">{{ winnerHand }}</div>
+                <div class="text-green-400 font-mono font-bold text-sm mt-1">+${{ winAmount || 0 }}</div>
+              </div>
+            </div>
+            <!-- Kicker explanation -->
+            <div
+              v-if="!heroWon && !heroFolded && winnerHand && analysis?.handDescription && winnerHand.split(',')[0] === analysis.handDescription.split(',')[0]"
+              class="text-xs text-amber-400/80 bg-amber-900/10 rounded-lg px-3 py-2"
+            >
+              Same hand type — {{ winnerName }} wins on kicker.
+            </div>
+
+            <!-- Winner info (hero folded) -->
+            <div v-if="winnerName && heroFolded" class="bg-gray-800/40 rounded-lg p-3">
+              <div class="text-xs text-gray-400 mb-1">Winner</div>
+              <div class="flex items-center justify-between">
+                <div>
+                  <span class="text-base font-semibold text-white">{{ winnerName }}</span>
+                  <span v-if="winnerCards" class="text-sm font-mono text-gray-300 ml-2">{{ winnerCards }}</span>
+                </div>
+                <span class="text-green-400 font-mono font-bold">+${{ winAmount || 0 }}</span>
+              </div>
+              <div v-if="winnerHand" class="text-sm font-semibold text-white mt-1">{{ winnerHand }}</div>
+            </div>
+
+            <!-- Financials -->
+            <div class="bg-gray-800/40 rounded-lg p-3 space-y-2">
+              <div class="flex justify-between text-xs">
+                <span class="text-gray-400">Pot</span>
+                <span class="text-yellow-400 font-mono">${{ winAmount || 0 }}</span>
+              </div>
+              <div class="flex justify-between text-xs">
+                <span class="text-gray-400">You wagered</span>
+                <span class="text-gray-200 font-mono">${{ heroWagered || 0 }}</span>
+              </div>
+              <div class="flex justify-between text-xs border-t border-gray-700/30 pt-2">
+                <span class="text-gray-300 font-semibold">Net</span>
+                <span class="font-mono font-bold text-sm" :class="(heroNetProfit || 0) >= 0 ? 'text-green-400' : 'text-red-400'">
+                  {{ (heroNetProfit || 0) >= 0 ? '+' : '' }}${{ heroNetProfit || 0 }}
+                </span>
+              </div>
+            </div>
+
+            <!-- Hand made (if hero didn't fold) -->
+            <div v-if="analysis?.madeHand && !heroFolded" class="bg-gray-800/40 rounded-lg p-3">
+              <div class="text-xs text-gray-400 mb-1">Your hand</div>
+              <div class="text-sm font-semibold text-white">{{ analysis.handDescription }}</div>
+              <div class="text-xs text-gray-500">{{ HAND_RANK_NAMES[analysis.madeHand.rank] }}</div>
+            </div>
+      </div>
+    </PanelCard>
+
+    <CoachCard
+      :mode="coachMode"
+      :advice="advice"
+      :hero-turn="!!heroTurn"
+      :reviews="reviews"
+      :tally="tally"
+      @update:mode="emit('update:coachMode', $event)"
+      @act="(action, amount) => emit('act', action, amount)"
+    />
+
+    <!-- Numbers: four tiles, the full breakdown behind them -->
+    <PanelCard id="numbers" title="Numbers">
+      <template v-if="analysis && holeCards">
+        <div>
         <div class="flex items-center justify-between">
           <span class="text-gray-400 text-xs">Your Hand</span>
           <span class="font-mono text-base">{{ formatHoleCards(holeCards) }}</span>
@@ -374,38 +383,45 @@ function afLabel(af: number): string {
         </div>
       </div>
 
-      <!-- Recommendation (pinned, hidden after fold or showdown) -->
-      <div v-if="!heroFolded && street !== 'showdown'" class="pb-3">
-        <UTooltip text="Suggested action based on your equity, position, draws, and pot odds. Green = confident play. Yellow = marginal, proceed carefully. Red = weak, consider folding.">
-          <div class="text-xs text-gray-400 mb-1.5 border-b border-dotted border-gray-600 cursor-help inline-block">Recommendation</div>
-        </UTooltip>
+        <div class="mt-3 grid grid-cols-4 gap-1.5">
+          <UTooltip :text="facingBetEquity ? 'Your chance of winning, discounted because a player who bets holds better than a random hand. The figure against random hands is in the breakdown below.' : 'Your chance of winning if the hand is dealt out, from 1,000 simulated runouts against random hands.'">
+            <div class="cursor-help rounded-lg bg-gray-800/60 px-2 py-2">
+              <div class="text-[0.6rem] leading-tight text-gray-500">Win chance</div>
+              <div class="mt-1 font-mono text-base font-bold tabular-nums" :class="equityColor">{{ Math.round(facingBetEquity ? analysis.equityVsRange : analysis.equity) }}%</div>
+            </div>
+          </UTooltip>
+          <UTooltip text="The share of the final pot your call makes up. Calling pays when your win chance is higher than this.">
+            <div class="cursor-help rounded-lg bg-gray-800/60 px-2 py-2">
+              <div class="text-[0.6rem] leading-tight text-gray-500">Pot odds</div>
+              <div class="mt-1 font-mono text-base font-bold tabular-nums" :class="potOdds ? (potOddsVerdict?.pass ? 'text-green-400' : 'text-red-400') : 'text-gray-600'">
+                {{ potOdds ? `${Math.round(parseFloat(potOdds.percentage))}%` : '—' }}
+              </div>
+            </div>
+          </UTooltip>
+          <UTooltip text="Cards still in the deck that improve your hand. Only draws one of your own cards takes part in.">
+            <div class="cursor-help rounded-lg bg-gray-800/60 px-2 py-2">
+              <div class="text-[0.6rem] leading-tight text-gray-500">Outs</div>
+              <div class="mt-1 font-mono text-base font-bold tabular-nums" :class="hasOuts ? 'text-white' : 'text-gray-600'">{{ hasOuts ? analysis.totalOuts : '—' }}</div>
+            </div>
+          </UTooltip>
+          <UTooltip text="Your stack divided by the pot. Under 4 you are close to committed; over 10, be careful putting it all in with one pair.">
+            <div class="cursor-help rounded-lg bg-gray-800/60 px-2 py-2">
+              <div class="text-[0.6rem] leading-tight text-gray-500">Stack / pot</div>
+              <div class="mt-1 font-mono text-base font-bold tabular-nums text-white">{{ heroChips && pot ? Math.round(parseFloat(spr)) : '—' }}</div>
+            </div>
+          </UTooltip>
+        </div>
+
         <button
-          class="w-full rounded-lg px-3 py-2 text-center transition-all"
-          :class="[
-            actionColor,
-            isClickableAction
-              ? 'cursor-pointer hover:brightness-125 active:scale-[0.97] ring-1 ring-white/10'
-              : 'cursor-default',
-          ]"
-          :disabled="!isClickableAction"
-          @click="handleActionClick"
+          class="mt-2.5 flex w-full items-center justify-center gap-1 text-[0.7rem] text-gray-400 hover:text-gray-200"
+          :aria-expanded="showDetails"
+          @click="showDetails = !showDetails"
         >
-          <div class="text-lg font-bold text-white tracking-wide">
-            {{ displayAction }}
-          </div>
-          <div v-if="isClickableAction && heroTurn" class="text-[0.6rem] text-white/50 mt-0.5">
-            click to {{ displayAction.toLowerCase() }}
-          </div>
+          <UIcon :name="showDetails ? 'i-lucide-chevron-up' : 'i-lucide-chevron-down'" class="h-3.5 w-3.5" />
+          {{ showDetails ? 'Hide the breakdown' : 'Full breakdown: equity, hand odds, expected value, draws' }}
         </button>
-        <p class="mt-2 text-xs leading-relaxed" :class="reasoningColor">{{ analysis.reasoning }}</p>
-      </div>
-    </div>
 
-    <div class="p-4 space-y-3 overflow-y-auto min-h-0 flex-1">
-
-      <!-- ═══ LIVE HAND TAB ═══ -->
-      <template v-if="activeTab === 'hand'">
-        <template v-if="analysis && holeCards">
+        <div v-if="showDetails" class="mt-3 space-y-3">
           <!-- Made Hand -->
           <div v-if="street !== 'preflop'" class="border-t border-gray-700/50 pt-3">
             <div class="text-xs text-gray-400">Current Hand</div>
@@ -585,178 +601,24 @@ function afLabel(af: number): string {
             </template>
             <div v-else class="text-xs text-gray-500 italic">No active draws</div>
           </div>
-
-          <!-- Hand result (showdown or fold) -->
-          <div v-if="street === 'showdown'" class="border-t border-gray-700/50 pt-3 space-y-3">
-            <!-- Result banner -->
-            <div
-              class="rounded-lg px-4 py-3 text-center"
-              :class="heroWon ? 'bg-green-600/30 border border-green-500/30' : heroFolded ? 'bg-gray-700/30 border border-gray-600/30' : 'bg-red-600/20 border border-red-500/20'"
-            >
-              <div class="text-2xl font-bold" :class="heroWon ? 'text-green-400' : heroFolded ? 'text-gray-400' : 'text-red-400'">
-                {{ heroWon ? 'YOU WIN' : heroFolded ? 'YOU FOLDED' : 'YOU LOSE' }}
-              </div>
-            </div>
-
-            <!-- All showdown hands -->
-            <div v-if="showdownPlayers && showdownPlayers.length > 0" class="flex flex-wrap gap-2">
-              <div
-                v-for="sp in showdownPlayers"
-                :key="sp.name"
-                class="flex-1 min-w-[120px] rounded-lg p-3"
-                :class="sp.isWinner
-                  ? 'bg-green-900/20 border border-green-700/30'
-                  : sp.isHero
-                    ? 'bg-red-900/15 border border-red-800/20'
-                    : 'bg-gray-800/40 border border-gray-700/20'"
-              >
-                <div class="text-[0.6rem] uppercase mb-1" :class="sp.isWinner ? 'text-green-400/70' : sp.isHero ? 'text-red-400/70' : 'text-gray-400/70'">
-                  {{ sp.name }}{{ sp.isWinner ? ' ✓' : '' }}
-                </div>
-                <div class="text-sm font-mono text-white">{{ sp.cards }}</div>
-                <div v-if="sp.hand" class="text-xs text-gray-300 mt-1">{{ sp.hand }}</div>
-                <div v-if="sp.isHero && !heroWon" class="text-red-400 font-mono font-bold text-sm mt-1">{{ (heroNetProfit || 0) >= 0 ? '+' : '' }}${{ heroNetProfit || 0 }}</div>
-                <div v-if="sp.isWinner" class="text-green-400 font-mono font-bold text-sm mt-1">+${{ winAmount || 0 }}</div>
-              </div>
-            </div>
-            <!-- Fallback: old 2-player comparison when showdownPlayers not provided -->
-            <div v-else-if="winnerName && !heroWon && !heroFolded" class="grid grid-cols-2 gap-2">
-              <div class="bg-red-900/15 border border-red-800/20 rounded-lg p-3">
-                <div class="text-[0.6rem] text-red-400/70 uppercase mb-1">Your Hand</div>
-                <div v-if="holeCards" class="text-sm font-mono text-white">{{ formatHoleCards(holeCards) }}</div>
-                <div v-if="analysis?.handDescription" class="text-xs text-gray-300 mt-1">{{ analysis.handDescription }}</div>
-                <div class="text-red-400 font-mono font-bold text-sm mt-1">{{ (heroNetProfit || 0) >= 0 ? '+' : '' }}${{ heroNetProfit || 0 }}</div>
-              </div>
-              <div class="bg-green-900/15 border border-green-800/20 rounded-lg p-3">
-                <div class="text-[0.6rem] text-green-400/70 uppercase mb-1">{{ winnerName }}</div>
-                <div v-if="winnerCards" class="text-sm font-mono text-white">{{ winnerCards }}</div>
-                <div v-if="winnerHand" class="text-xs text-gray-300 mt-1">{{ winnerHand }}</div>
-                <div class="text-green-400 font-mono font-bold text-sm mt-1">+${{ winAmount || 0 }}</div>
-              </div>
-            </div>
-            <!-- Kicker explanation -->
-            <div
-              v-if="!heroWon && !heroFolded && winnerHand && analysis?.handDescription && winnerHand.split(',')[0] === analysis.handDescription.split(',')[0]"
-              class="text-xs text-amber-400/80 bg-amber-900/10 rounded-lg px-3 py-2"
-            >
-              Same hand type — {{ winnerName }} wins on kicker.
-            </div>
-
-            <!-- Winner info (hero folded) -->
-            <div v-if="winnerName && heroFolded" class="bg-gray-800/40 rounded-lg p-3">
-              <div class="text-xs text-gray-400 mb-1">Winner</div>
-              <div class="flex items-center justify-between">
-                <div>
-                  <span class="text-base font-semibold text-white">{{ winnerName }}</span>
-                  <span v-if="winnerCards" class="text-sm font-mono text-gray-300 ml-2">{{ winnerCards }}</span>
-                </div>
-                <span class="text-green-400 font-mono font-bold">+${{ winAmount || 0 }}</span>
-              </div>
-              <div v-if="winnerHand" class="text-sm font-semibold text-white mt-1">{{ winnerHand }}</div>
-            </div>
-
-            <!-- Financials -->
-            <div class="bg-gray-800/40 rounded-lg p-3 space-y-2">
-              <div class="flex justify-between text-xs">
-                <span class="text-gray-400">Pot</span>
-                <span class="text-yellow-400 font-mono">${{ winAmount || 0 }}</span>
-              </div>
-              <div class="flex justify-between text-xs">
-                <span class="text-gray-400">You wagered</span>
-                <span class="text-gray-200 font-mono">${{ heroWagered || 0 }}</span>
-              </div>
-              <div class="flex justify-between text-xs border-t border-gray-700/30 pt-2">
-                <span class="text-gray-300 font-semibold">Net</span>
-                <span class="font-mono font-bold text-sm" :class="(heroNetProfit || 0) >= 0 ? 'text-green-400' : 'text-red-400'">
-                  {{ (heroNetProfit || 0) >= 0 ? '+' : '' }}${{ heroNetProfit || 0 }}
-                </span>
-              </div>
-            </div>
-
-            <!-- Hand made (if hero didn't fold) -->
-            <div v-if="analysis?.madeHand && !heroFolded" class="bg-gray-800/40 rounded-lg p-3">
-              <div class="text-xs text-gray-400 mb-1">Your hand</div>
-              <div class="text-sm font-semibold text-white">{{ analysis.handDescription }}</div>
-              <div class="text-xs text-gray-500">{{ HAND_RANK_NAMES[analysis.madeHand.rank] }}</div>
-            </div>
-          </div>
-
-        </template>
-        <div v-else class="text-center text-gray-500 text-xs py-8">Waiting for deal...</div>
-      </template>
-
-      <!-- ═══ RANGES TAB ═══ -->
-      <template v-if="activeTab === 'ranges'">
-        <div class="text-xs text-gray-400 mb-2">
-          Position: <span class="text-white font-semibold">{{ position }}</span>
-        </div>
-
-        <div v-for="(range, i) in ranges" :key="i" class="border-t border-gray-700/50 pt-3">
-          <button
-            class="w-full flex items-center justify-between text-left"
-            @click="toggleRange(i)"
-          >
-            <div>
-              <div class="text-xs font-semibold text-white">{{ range.action }}</div>
-              <div class="text-[0.65rem] text-gray-400">{{ range.description }}</div>
-            </div>
-            <div class="flex items-center gap-2">
-              <span class="text-xs font-mono text-green-400">{{ range.percentage }}%</span>
-              <span class="text-gray-500 text-xs">{{ expandedRange === i ? '▲' : '▼' }}</span>
-            </div>
-          </button>
-
-          <!-- Expanded hand list -->
-          <div v-if="expandedRange === i" class="mt-2 bg-gray-800/50 rounded-lg p-2">
-            <div class="mb-1.5">
-              <span class="text-[0.6rem] text-gray-500">{{ range.hands.length }} hand types · {{ range.combos }} of 1,326 combos</span>
-            </div>
-            <!-- Pairs -->
-            <div v-if="categorizeHands(range.hands).pairs.length" class="mb-1">
-              <span class="text-[0.6rem] text-yellow-500 font-semibold">Pairs: </span>
-              <span class="text-[0.6rem] text-gray-300">
-                {{ categorizeHands(range.hands).pairs.join(' ') }}
-              </span>
-            </div>
-            <!-- Suited -->
-            <div v-if="categorizeHands(range.hands).suited.length" class="mb-1">
-              <span class="text-[0.6rem] text-blue-400 font-semibold">Suited: </span>
-              <span class="text-[0.6rem] text-gray-300">
-                {{ categorizeHands(range.hands).suited.join(' ') }}
-              </span>
-            </div>
-            <!-- Offsuit -->
-            <div v-if="categorizeHands(range.hands).offsuit.length">
-              <span class="text-[0.6rem] text-gray-400 font-semibold">Offsuit: </span>
-              <span class="text-[0.6rem] text-gray-300">
-                {{ categorizeHands(range.hands).offsuit.join(' ') }}
-              </span>
-            </div>
-
-            <!-- Is hero's hand in range? -->
-            <div v-if="holeCards" class="mt-2 border-t border-gray-700/30 pt-1.5">
-              <span class="text-[0.6rem]"
-                :class="isInRange(range.hands) ? 'text-green-400' : 'text-red-400'">
-                {{ isInRange(range.hands) ? '✓ Your hand is in this range' : '✗ Your hand is outside this range' }}
-              </span>
-            </div>
-          </div>
-        </div>
-
-        <!-- Facing aggression ranges -->
-        <div class="border-t border-gray-700/50 pt-3 mt-2">
-          <div class="text-xs font-semibold text-gray-300 mb-2">Facing Aggression</div>
-          <div class="space-y-1.5 text-xs">
-            <div v-for="r in facingAggression" :key="r.action" class="flex justify-between bg-gray-800/50 rounded px-2 py-1">
-              <span class="text-gray-300">{{ r.action }}</span>
-              <span class="font-mono" :class="r.color">~{{ r.percentage }}%</span>
-            </div>
-          </div>
         </div>
       </template>
+      <div v-else class="py-4 text-center text-xs text-gray-500">Waiting for the deal.</div>
+    </PanelCard>
 
-      <!-- ═══ SESSION TAB ═══ -->
-      <template v-if="activeTab === 'session'">
+    <OpponentCard
+      :opponents="opponents"
+      :focus-name="focus.name"
+      :focus-label="focus.label"
+      :pinned="focus.pinned"
+      @pin="emit('pin', $event)"
+      @profile="emit('profile', $event)"
+    />
+
+    <HandLogCard :log="handLog" :hero-cards="holeCards ? formatHoleCards(holeCards) : ''" />
+
+    <PanelCard id="session" title="Session" :default-open="false">
+      <div class="space-y-3">
         <template v-if="sessionStats">
           <!-- Key metrics -->
           <div class="grid grid-cols-2 gap-2">
@@ -887,85 +749,78 @@ function afLabel(af: number): string {
         <div v-else class="text-center text-gray-500 text-xs py-8">
           Play a hand to start tracking...
         </div>
-      </template>
+      </div>
+    </PanelCard>
 
-      <!-- ═══ OPPONENTS TAB ═══ -->
-      <template v-if="activeTab === 'opponents'">
-        <template v-if="playerStats && playerStats.length > 0">
-          <div
-            v-for="player in playerStats"
-            :key="player.name"
-            class="border-t border-gray-700/50 pt-3 first:border-0 first:pt-0"
+    <PanelCard id="ranges" title="Ranges" :default-open="false">
+      <div class="space-y-3">
+        <div class="text-xs text-gray-400 mb-2">
+          Position: <span class="text-white font-semibold">{{ position }}</span>
+        </div>
+
+        <div v-for="(range, i) in ranges" :key="i" class="border-t border-gray-700/50 pt-3">
+          <button
+            class="w-full flex items-center justify-between text-left"
+            @click="toggleRange(i)"
           >
-            <div class="flex items-center justify-between mb-1.5">
-              <span class="text-xs font-semibold text-white">{{ player.name }}</span>
-              <span class="text-[0.6rem] text-gray-500">{{ player.handsPlayed }} hands</span>
+            <div>
+              <div class="text-xs font-semibold text-white">{{ range.action }}</div>
+              <div class="text-[0.65rem] text-gray-400">{{ range.description }}</div>
+            </div>
+            <div class="flex items-center gap-2">
+              <span class="text-xs font-mono text-green-400">{{ range.percentage }}%</span>
+              <span class="text-gray-500 text-xs">{{ expandedRange === i ? '▲' : '▼' }}</span>
+            </div>
+          </button>
+
+          <!-- Expanded hand list -->
+          <div v-if="expandedRange === i" class="mt-2 bg-gray-800/50 rounded-lg p-2">
+            <div class="mb-1.5">
+              <span class="text-[0.6rem] text-gray-500">{{ range.hands.length }} hand types · {{ range.combos }} of 1,326 combos</span>
+            </div>
+            <!-- Pairs -->
+            <div v-if="categorizeHands(range.hands).pairs.length" class="mb-1">
+              <span class="text-[0.6rem] text-yellow-500 font-semibold">Pairs: </span>
+              <span class="text-[0.6rem] text-gray-300">
+                {{ categorizeHands(range.hands).pairs.join(' ') }}
+              </span>
+            </div>
+            <!-- Suited -->
+            <div v-if="categorizeHands(range.hands).suited.length" class="mb-1">
+              <span class="text-[0.6rem] text-blue-400 font-semibold">Suited: </span>
+              <span class="text-[0.6rem] text-gray-300">
+                {{ categorizeHands(range.hands).suited.join(' ') }}
+              </span>
+            </div>
+            <!-- Offsuit -->
+            <div v-if="categorizeHands(range.hands).offsuit.length">
+              <span class="text-[0.6rem] text-gray-400 font-semibold">Offsuit: </span>
+              <span class="text-[0.6rem] text-gray-300">
+                {{ categorizeHands(range.hands).offsuit.join(' ') }}
+              </span>
             </div>
 
-            <template v-if="player.handsPlayed >= 10">
-              <div class="grid grid-cols-2 gap-1 text-xs">
-                <div class="bg-gray-800/50 rounded px-2 py-1">
-                  <div class="text-gray-500 text-[0.6rem]">VPIP</div>
-                  <div class="text-white font-mono">{{ formatStatPct(player.vpip) }}</div>
-                  <div class="text-[0.55rem]" :class="player.vpip < 25 ? 'text-blue-400' : 'text-orange-400'">
-                    {{ vpipLabel(player.vpip) }}
-                  </div>
-                </div>
-                <div class="bg-gray-800/50 rounded px-2 py-1">
-                  <div class="text-gray-500 text-[0.6rem]">PFR</div>
-                  <div class="text-white font-mono">{{ formatStatPct(player.pfr) }}</div>
-                </div>
-                <div class="bg-gray-800/50 rounded px-2 py-1">
-                  <div class="text-gray-500 text-[0.6rem]">AF</div>
-                  <div class="text-white font-mono">{{ player.af.toFixed(1) }}</div>
-                  <div class="text-[0.55rem]" :class="player.af < 1 ? 'text-blue-400' : player.af > 2 ? 'text-red-400' : 'text-gray-400'">
-                    {{ afLabel(player.af) }}
-                  </div>
-                </div>
-                <div class="bg-gray-800/50 rounded px-2 py-1">
-                  <div class="text-gray-500 text-[0.6rem]">WTSD</div>
-                  <div class="text-white font-mono">{{ formatStatPct(player.wtsd) }}</div>
-                </div>
-              </div>
-
-              <!-- Read -->
-              <div class="mt-1.5 text-[0.65rem] text-gray-400 italic leading-snug">
-                <template v-if="player.vpip < 18 && player.af > 1">
-                  Tight-aggressive — only plays strong hands, bets them hard. Don't bluff.
-                </template>
-                <template v-else-if="player.vpip < 18">
-                  Nit — folds too much. 3-bet liberally, steal their blinds.
-                </template>
-                <template v-else-if="player.vpip > 32 && player.af > 1.5">
-                  LAG/Maniac — wide range with aggression. Call down lighter, trap with monsters.
-                </template>
-                <template v-else-if="player.vpip > 30 && player.af < 0.8">
-                  Calling station — plays too many hands, never folds. Don't bluff, value bet thin.
-                </template>
-                <template v-else-if="player.af > 1.8">
-                  Aggressive — puts pressure on. Be prepared to play back with medium+ hands.
-                </template>
-                <template v-else>
-                  Balanced player — few exploitable tendencies so far.
-                </template>
-              </div>
-            </template>
-            <div v-else class="text-xs text-gray-500 italic">
-              Need {{ 10 - player.handsPlayed }} more hands for stats
+            <!-- Is hero's hand in range? -->
+            <div v-if="holeCards" class="mt-2 border-t border-gray-700/30 pt-1.5">
+              <span class="text-[0.6rem]"
+                :class="isInRange(range.hands) ? 'text-green-400' : 'text-red-400'">
+                {{ isInRange(range.hands) ? '✓ Your hand is in this range' : '✗ Your hand is outside this range' }}
+              </span>
             </div>
           </div>
-        </template>
-        <div v-else class="text-xs text-gray-500 italic py-4 text-center">
-          Opponent stats build up as hands are played. In this demo, stats are based on bot persona defaults.
         </div>
 
-        <!-- Simulated stats from bot personas -->
-        <div v-if="!playerStats || playerStats.length === 0" class="space-y-3 mt-2">
-          <slot name="botStats" />
+        <!-- Facing aggression ranges -->
+        <div class="border-t border-gray-700/50 pt-3 mt-2">
+          <div class="text-xs font-semibold text-gray-300 mb-2">Facing Aggression</div>
+          <div class="space-y-1.5 text-xs">
+            <div v-for="r in facingAggression" :key="r.action" class="flex justify-between bg-gray-800/50 rounded px-2 py-1">
+              <span class="text-gray-300">{{ r.action }}</span>
+              <span class="font-mono" :class="r.color">~{{ r.percentage }}%</span>
+            </div>
+          </div>
         </div>
-      </template>
-
-    </div>
+      </div>
+    </PanelCard>
   </div>
 </template>
-
