@@ -22,7 +22,7 @@ A browser-based No-Limit Texas Hold'em cash-game simulator with 27 heuristic bot
 - **One hand.** `dealNewHand` builds and Fisher-Yates-shuffles a deck with `Math.random`, deals two cards to each seat, burns and deals the whole board up front, and moves the button. `postBlindsAndStartBetting` posts the blinds, then `runBettingRound` walks the seats until nobody is left to act: a bot waits a random "thinking" delay and decides; the hero's turn stops the loop until you click or press a key. Every action goes through `applyEngineAction` in `app/utils/bettingEngine.ts`, which clamps raises to the legal minimum and to the stack. When a street starts, `startBettingRound` decides who has to act: nobody, if at most one player has chips left and owes nothing to an all-in. `advanceStreet` reveals the next street, or runs the board out when at most one player still has chips. At hand end the last player standing takes the pot; otherwise `calculateSidePots` and `awardPots` (`app/utils/sidePots.ts`) split it by each player's total investment over the five-card board, with every chip that went in (folded players' included) paid out. Bot tilt, your hero model and the hand record are updated, and you click **Deal Next Hand**. A bot that is out of chips is marked eliminated: from the next deal its seat gets no cards, no blind and no button, and position labels are laid out for the players still in.
 - **One bot decision.** `index.vue` takes the seat's configured stats, applies tilt (`applyTilt`), looks up the persona's consistency by the seat's preset, and builds a read on you (the session window, blended with the Nemesis book and scaled by that bot's familiarity when Nemesis is on), which it passes only while you are still in the hand. It passes those plus the bot's own two cards, the street-visible board, pot, bet to call, stack, seat label, whether the bot acts last among the players who can still act, whether the bet it faces is yours, and table context to `decideBotAction()` in `app/utils/botDecision.ts`. That function re-slices the board to the current street, rolls for a misplay, applies hero adaptation and table flow to a copy of the profile, runs the preflop or postflop branch logic, and applies a stack-commitment rule to the result. It returns `fold`, `check`, `call` or `raise` with a raise-to amount. See [Preflop Decision Flow](#preflop-decision-flow) and [Postflop Decision Flow](#postflop-decision-flow).
 - **What is saved.** Only `localStorage`: the current session and its hands (`holdem-session-stats`), the career (`holdem-career-v1`), the Nemesis book (`holdem-nemesis-v1`), three commentary slider values, four table preferences (coach mode, chip unit, auto-deal, collapsed panel cards), and the debug-log switch. See [Persistence](#persistence).
-- **How it is checked.** `yarn test` runs 66 Vitest files (1,435 tests). Two of them are regression gates on bot strength: the [exploit probe](#exploit-probe-adversarial-validation) plays nine degenerate scripted strategies against a pro lineup and fails if any wins 10 bb/100 or more, and the [composite probe](#composite-probe-round-8) measures single deviations from a solid baseline. GitHub Actions runs `yarn test` on every pull request and on pushes to `main`.
+- **How it is checked.** `yarn test` runs 67 Vitest files (1,439 tests). Two of them are regression gates on bot strength: the [exploit probe](#exploit-probe-adversarial-validation) plays nine degenerate scripted strategies against a pro lineup and fails if any wins 10 bb/100 or more, and the [composite probe](#composite-probe-round-8) measures single deviations from a solid baseline. GitHub Actions runs `yarn test` on every pull request and on pushes to `main`.
 - **Debug log.** Off by default. `holdemLog('on')` in the browser console makes that browser print each decision and each finished hand; the live per-decision lines show only your own hole cards, and bot cards appear in the block printed after the hand ends. See [Debug Hand Log](#debug-hand-log-browser-console).
 
 ### Bot AI
@@ -130,7 +130,7 @@ Everything the 2026-11-11 whole-app review (Round 9) and the 2026-12-11 audit of
 - [Getting Started](#getting-started)
 - [Project Structure](#project-structure)
 - [Configuration](#configuration)
-- [Test Suites](#test-suites) -- 1,435 tests across 66 files
+- [Test Suites](#test-suites) -- 1,439 tests across 67 files
 - [Poker Glossary](#poker-glossary)
 - [Security](#security) -- red/blue audit log
   - [Architecture & Threat Model](#architecture--threat-model) · [Audit Log](#audit-log) · [Security Headers](#security-headers) · [Accepted Risks](#accepted-risks)
@@ -1098,7 +1098,7 @@ Bot behavior is checked at several levels:
 | Runtime for build/tests | Node 22 (`.nvmrc` pins 22.22.2; CI uses Node 22) |
 | Web deploy | Netlify (static SPA, `netlify.toml`) |
 | Analytics | Plausible (cookieless page views only) |
-| Testing | Vitest (1,435 tests across 66 files) |
+| Testing | Vitest (1,439 tests across 67 files) |
 | CI | GitHub Actions: `yarn test` on pull requests and pushes to `main` |
 
 ## Bot Simulation Script
@@ -1216,7 +1216,7 @@ yarn dev
 # The README screenshots are /, /?quickstart&demo=30&seed=11&stop=flop and
 # /?quickstart&demo=12&seed=9&commentary=tv&stop=turn at 1600x1000.
 
-# Run tests (66 files, 1,435 tests; includes both probe gates)
+# Run tests (67 files, 1,439 tests; includes both probe gates)
 yarn test
 
 # Type-check
@@ -1322,7 +1322,7 @@ metaincognita-holdem/
 │   ├── composite-probe.ts         # Solid baseline + one deviation — isolates a single leak's EV
 │   ├── exploit-probe.ts           # Adversarial hero strategies vs pros — reports EV in bb/100
 │   └── simulate.ts                # Headless bot-vs-bot simulation with stats
-├── tests/                         # 66 Vitest files (1,435 tests) + vitest.setup.ts
+├── tests/                         # 67 Vitest files (1,439 tests) + vitest.setup.ts
 ├── holdem.config.ts               # Game parameters: stakes, personas, strategy constants, career, nemesis, tilt
 ├── nuxt.config.ts                 # Nuxt 4 config — head meta, Plausible snippet, icon client-bundle
 ├── netlify.toml                   # Static deploy config — SPA redirect + security headers
@@ -1364,7 +1364,7 @@ All data lives in the browser. There is no backend, no database, no serverless f
 
 ## Test Suites
 
-Run all tests: `yarn test` (1,435 tests in 66 files). `tests/composite-probe.test.ts` accounts for 19 of them; without it the suite is 1,416 tests in 65 files.
+Run all tests: `yarn test` (1,439 tests in 67 files). `tests/composite-probe.test.ts` accounts for 19 of them; without it the suite is 1,420 tests in 66 files.
 
 ### Phase 1 -- Seats (`phase1-seats.test.ts`)
 - Position labels correct for all table sizes: heads-up (2) through full ring (8)

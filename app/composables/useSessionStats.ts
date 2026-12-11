@@ -3,6 +3,7 @@
  * Tracks hands played, wins/losses/folds, bankroll, per-hand records, and
  * provides JSON/CSV export downloads.
  */
+import { newId } from '~/utils/newId'
 import { ref, readonly, onMounted, onBeforeUnmount } from 'vue'
 
 export interface PlayerHand {
@@ -113,7 +114,7 @@ export function useSessionStats() {
 
   function createSession(): SessionData {
     return {
-      id: crypto.randomUUID(),
+      id: newId(), // not crypto.randomUUID(): that is missing over plain HTTP (utils/newId.ts)
       startedAt: new Date().toISOString(),
       stakeLevel: 3,
       playerCount: 6,
