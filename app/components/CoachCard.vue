@@ -46,7 +46,8 @@ const ACTION_BAR: Record<CoachAction, string> = {
 const ACTION_NAME: Record<CoachAction, string> = { RAISE: 'Raise', CALL: 'Call', CHECK: 'Check', FOLD: 'Fold' }
 
 const explanation = computed(() => (props.advice ? [props.advice.situation, props.advice.reasoning, props.advice.sizing].filter(Boolean).join(' ') : ''))
-const headline = computed(() => (props.advice ? adviceLabel(props.advice, fmt) : ''))
+// Shown in capitals (FOLD, CALL $24, RAISE TO $65): the suggestion is the card's headline
+const headline = computed(() => (props.advice ? adviceLabel(props.advice, fmt).toUpperCase() : ''))
 const mixLabel = computed(() => props.advice?.mix.map(m => `${ACTION_NAME[m.action]} ${m.pct}%`).join(' · ') ?? '')
 const graded = computed(() => props.tally.match + props.tally.close + props.tally.differs)
 
@@ -88,7 +89,7 @@ function play() {
       <template v-if="advice">
         <div class="flex items-baseline gap-2 flex-wrap">
           <span class="text-xs text-gray-400">{{ heroTurn ? 'Coach:' : 'Leaning:' }}</span>
-          <span class="text-xl font-bold leading-tight" :class="ACTION_TEXT[advice.action]">{{ headline }}</span>
+          <span class="text-xl font-bold leading-tight tracking-wide" :class="ACTION_TEXT[advice.action]">{{ headline }}</span>
         </div>
         <p class="mt-1 text-[0.8rem] leading-snug text-gray-200">{{ explanation }}</p>
         <p v-if="advice.opponentNote" class="mt-1 text-[0.8rem] leading-snug text-amber-300">{{ advice.opponentNote }}</p>

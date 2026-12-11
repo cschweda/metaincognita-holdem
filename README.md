@@ -62,7 +62,7 @@ A browser-based No-Limit Texas Hold'em cash-game simulator with 27 heuristic bot
 - **Real-time outs and draws** -- flush, OESD, gutshot, overcards, full house, trips draws with exact hit probability; only draws one of your own cards takes part in
 - **6-max range charts** -- 169 hands ranked by EV, position-aware from UTG (14.9% of dealt hands) to BTN (41.8%)
 - **Opponent reads** -- an "About this opponent" card follows the action to the player you are up against: a plain-English type ("calls a lot"), one instruction, a confidence level, nine observed stats (VPIP, PFR, aggression, 3-bet, fold to 3-bet, flop bet, fold to flop bet, showdown, wins at showdown), and what they have turned over at showdown
-- **Coach** -- an action with a raise size ("raise to $7"), a sentence describing the spot, how firm the advice is, and how the opponent changed it; one click plays it. Three modes: Before (advice first), After (you decide, then the coach reviews it), Off
+- **Coach** -- an action in capitals with a raise size ("RAISE TO $7"), a sentence describing the spot, how firm the advice is, and how the opponent changed it; one click plays it. Three modes: Before (advice first), After (you decide, then the coach reviews it), Off
 
 ### Live Text Commentary
 - **3-way mode selector** -- Off / Hero POV (default) / TV Broadcast. Defaults to Hero POV every session. Switch freely during play. TV mode confirms before flipping cards face-up mid-hand.

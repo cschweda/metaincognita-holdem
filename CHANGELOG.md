@@ -165,6 +165,7 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 - **Unbiased lineup shuffle** — bot lineup selection used `sort(() => Math.random() - 0.5)`; replaced with a Fisher-Yates util (`shuffle.ts`). Card decks were already correct.
 
 ### Changed
+- **The coach's suggestion is in capitals** (`CoachCard.vue`): FOLD, CHECK, CALL $24, RAISE TO $65, in the headline and on the "Play it" button. The sentences that review a decision afterwards keep ordinary case.
 - **Table-flow gate unified** — one `getTableDynamics` (config-driven `minHands`) replaces three drifted copies (live 10, browser sim 5, CLI config); the browser sim now waits the same 10 hands before heater/cold adjustments as the live game.
 - **Escalation counting unified to live semantics** — the sims/probe now bump the preflop raise level on any applied raise (as the live engine always has), instead of gating on `raiseTotal > currentBet`.
 - **analyzeHand runs one Monte Carlo pass** — equity and hand-improvement probabilities come from the same 1,000 seeded runouts (was two independent 1,000 + 800-iteration simulations); improvement probabilities now sample 1,000 runouts postflop.
