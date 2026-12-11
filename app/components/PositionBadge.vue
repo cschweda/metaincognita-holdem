@@ -13,8 +13,8 @@ const isDealer = computed(() =>
 
 const badgeClass = computed(() => {
   if (isDealer.value) return 'bg-white text-gray-900 border-gray-300 font-bold'
-  if (props.position === 'SB') return 'bg-blue-600/80 text-white border-blue-400'
-  if (props.position === 'BB') return 'bg-yellow-600/80 text-white border-yellow-400'
+  if (props.position === 'SB') return 'bg-blue-700 text-white border-blue-400'
+  if (props.position === 'BB') return 'bg-yellow-800 text-white border-yellow-500'
   return 'bg-gray-600/60 text-gray-200 border-gray-500'
 })
 </script>

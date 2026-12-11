@@ -162,6 +162,15 @@ function handleStart() {
     studyMode: studyMode.value,
   })
 }
+
+// Dev server only: `/?quickstart` skips this screen and sits down with the
+// default table, so a screenshot tool that cannot click can reach the table.
+// Compiled out of the production build.
+if (import.meta.dev) {
+  onMounted(() => {
+    if (new URLSearchParams(location.search).has('quickstart')) handleStart()
+  })
+}
 </script>
 
 <template>

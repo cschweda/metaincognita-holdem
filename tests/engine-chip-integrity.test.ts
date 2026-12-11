@@ -238,8 +238,12 @@ describe('5. the All-In button commits the whole stack', () => {
       props: { pot: 4, toCall: 0, minRaise: 4, maxRaise: 198, heroBet: 2, bb: 2 },
       global: { stubs: { UTooltip: { template: '<div><slot /></div>' } } },
     })
-    const allIn = w.findAll('button').find(b => b.text().startsWith('All-In'))!
-    await allIn.trigger('click')
+    // The All-in preset chooses the size; the raise button commits it.
+    await w.find('button[data-size="all-in"]').trigger('click')
+    expect(w.emitted('raise')).toBeUndefined()
+    const raise = w.find('button[data-action="raise"]')
+    expect(raise.text()).toMatch(/^All-in\s+\$200/)
+    await raise.trigger('click')
     expect(w.emitted('raise')![0]).toEqual([200])
   })
 })

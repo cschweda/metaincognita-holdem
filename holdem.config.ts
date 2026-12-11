@@ -471,6 +471,7 @@ export default {
   session: {
     heroTimeoutMs: 5 * 60 * 1000,        // 5 minutes of inactivity = session pause
     rebuyEnabled: true,                    // allow re-buy after bust-out
+    autoDealDelayMs: 3000,                 // auto-deal: how long a finished hand stays up before the next is dealt
     // Re-buy starts a new session (separate P&L from the bust-out session)
   },
 }

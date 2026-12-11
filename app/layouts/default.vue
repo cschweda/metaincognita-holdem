@@ -40,8 +40,8 @@
       would sit 100vh tall beneath a 36px bar and scroll by exactly the bar's
       height. See app/assets/css/main.css.
     -->
-    <div class="app-main flex-1">
+    <main class="app-main flex-1">
       <slot />
-    </div>
+    </main>
   </div>
 </template>
