@@ -71,7 +71,7 @@ const typeStyles: Record<string, string> = {
 </script>
 
 <template>
-  <div class="w-full bg-gray-900/80 backdrop-blur-sm border border-gray-700/50 rounded-xl overflow-clip text-sm h-[min(calc(100vh-6rem),800px)] flex flex-col">
+  <div class="w-full bg-gray-900/80 backdrop-blur-sm border border-gray-700/50 rounded-xl overflow-clip text-sm h-[min(calc(100vh-6rem),800px)] fit:h-full flex flex-col">
     <!-- Header with 3-way mode selector (matches setup screen) -->
     <div class="px-4 py-2.5 border-b border-gray-700/50 shrink-0 space-y-2">
       <span class="text-xs font-semibold uppercase tracking-wider text-gray-400">Commentary</span>

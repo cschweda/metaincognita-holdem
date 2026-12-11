@@ -25,8 +25,8 @@ function cardParts(cards: string) {
 </script>
 
 <template>
-  <PanelCard id="handlog" title="Hand log">
-    <div ref="scroller" class="max-h-52 overflow-y-auto pr-1 text-[0.8rem] leading-relaxed">
+  <PanelCard id="handlog" title="Hand log" fill>
+    <div ref="scroller" class="max-h-52 overflow-y-auto pr-1 text-[0.8rem] leading-snug fit:max-h-none fit:overflow-visible">
       <div v-if="heroCards" class="text-gray-300">
         Your cards
         <span

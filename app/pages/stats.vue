@@ -41,7 +41,21 @@ function openDeleteSessionModal(s: SessionRow) { deleteSessionTarget.value = s; 
 
 async function copyHandToClipboard(h: HandRow) {
   const text = toPokerStarsFormat(h, getStakeFromLevel(h.stake_level))
-  await navigator.clipboard.writeText(text)
+  try {
+    await navigator.clipboard.writeText(text)
+  } catch {
+    // No clipboard API outside a secure context (plain HTTP at a network
+    // address): copy through a temporary text area instead.
+    const area = document.createElement('textarea')
+    area.value = text
+    area.style.position = 'fixed'
+    area.style.opacity = '0'
+    document.body.appendChild(area)
+    area.select()
+    const ok = document.execCommand('copy')
+    area.remove()
+    if (!ok) return
+  }
   copiedHandId.value = h.id
   setTimeout(() => { copiedHandId.value = null }, 2000)
 }

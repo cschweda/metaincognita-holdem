@@ -16,9 +16,13 @@ import type { OpponentEntry } from '~/components/OpponentCard.vue'
 import { useChipFormat } from '~/utils/chipFormat'
 import { getRelevantRanges, getActionRange, categorizeHands } from '~/utils/ranges'
 
+export type PanelDialog = 'breakdown' | 'session' | 'ranges'
+
 const props = defineProps<{
   analysis: HandAnalysis | null // the hero's hand, analysed by the table page (one Monte Carlo pass for the whole panel)
   coachMode: CoachMode
+  /** Which of the panel's dialogs is open: the full breakdown, the session, or the ranges. */
+  dialog?: PanelDialog | null
   advice: CoachAdvice | null
   reviews: readonly CoachReviewEntry[]
   tally: { match: number; close: number; differs: number }
@@ -59,6 +63,7 @@ const props = defineProps<{
 }>()
 
 const emit = defineEmits<{
+  'update:dialog': [dialog: PanelDialog | null]
   act: [action: CoachAction, amount?: number]
   'update:coachMode': [mode: CoachMode]
   pin: [name: string | null]
@@ -71,7 +76,6 @@ const emit = defineEmits<{
 const fmt = useChipFormat()
 const analysis = computed(() => props.analysis)
 // The full breakdown under the four tiles: open it once and it stays open
-const showDetails = ref(false)
 
 // ─── Out Cards (specific cards that complete each draw) ────────
 // detectDraws already lists the physical out cards per draw; just format them.
@@ -251,16 +255,19 @@ function isInRange(hands: string[]): boolean {
 </script>
 
 <template>
-  <div class="w-full space-y-3">
+  <!-- In a window that fits (`fit:`), a column of fixed height: every card keeps
+       its size and the hand log takes what is left. Scrolling inside this
+       column is the last resort for a short window; the page never scrolls. -->
+  <div class="flex w-full flex-col gap-2 fit:h-full fit:min-h-0 fit:overflow-y-auto fit:pr-0.5">
     <!-- Result of the hand just played -->
     <PanelCard v-if="street === 'showdown' && analysis && holeCards" id="result" title="Result">
-      <div class="space-y-3">
+      <div class="space-y-2">
             <!-- Result banner -->
             <div
-              class="rounded-lg px-4 py-3 text-center"
+              class="rounded-lg px-3 py-1 text-center"
               :class="heroWon ? 'bg-green-600/30 border border-green-500/30' : heroFolded ? 'bg-gray-700/30 border border-gray-600/30' : 'bg-red-600/20 border border-red-500/20'"
             >
-              <div class="text-2xl font-bold" :class="heroWon ? 'text-green-400' : heroFolded ? 'text-gray-400' : 'text-red-400'">
+              <div class="text-lg font-bold" :class="heroWon ? 'text-green-400' : heroFolded ? 'text-gray-400' : 'text-red-400'">
                 {{ heroWon ? 'YOU WIN' : heroFolded ? 'YOU FOLDED' : 'YOU LOSE' }}
               </div>
             </div>
@@ -270,7 +277,7 @@ function isInRange(hands: string[]): boolean {
               <div
                 v-for="sp in showdownPlayers"
                 :key="sp.name"
-                class="flex-1 min-w-[120px] rounded-lg p-3"
+                class="flex-1 min-w-[120px] rounded-lg px-2.5 py-1.5"
                 :class="sp.isWinner
                   ? 'bg-green-900/20 border border-green-700/30'
                   : sp.isHero
@@ -281,7 +288,7 @@ function isInRange(hands: string[]): boolean {
                   {{ sp.name }}{{ sp.isWinner ? ' ✓' : '' }}
                 </div>
                 <div class="text-sm font-mono text-white">{{ sp.cards }}</div>
-                <div v-if="sp.hand" class="text-xs text-gray-300 mt-1">{{ sp.hand }}</div>
+                <div v-if="sp.hand" class="text-xs text-gray-300 mt-0.5">{{ sp.hand }}</div>
                 <div v-if="sp.isHero && !heroWon" class="text-red-400 font-mono font-bold text-sm mt-1">{{ (heroNetProfit || 0) >= 0 ? '+' : '' }}${{ heroNetProfit || 0 }}</div>
                 <div v-if="sp.isWinner" class="text-green-400 font-mono font-bold text-sm mt-1">+${{ winAmount || 0 }}</div>
               </div>
@@ -304,7 +311,7 @@ function isInRange(hands: string[]): boolean {
             <!-- Kicker explanation -->
             <div
               v-if="!heroWon && !heroFolded && winnerHand && analysis?.handDescription && winnerHand.split(',')[0] === analysis.handDescription.split(',')[0]"
-              class="text-xs text-amber-400/80 bg-amber-900/10 rounded-lg px-3 py-2"
+              class="text-xs text-amber-400/80 bg-amber-900/10 rounded-lg px-2.5 py-1"
             >
               Same hand type — {{ winnerName }} wins on kicker.
             </div>
@@ -322,29 +329,14 @@ function isInRange(hands: string[]): boolean {
               <div v-if="winnerHand" class="text-sm font-semibold text-white mt-1">{{ winnerHand }}</div>
             </div>
 
-            <!-- Financials -->
-            <div class="bg-gray-800/40 rounded-lg p-3 space-y-2">
-              <div class="flex justify-between text-xs">
-                <span class="text-gray-400">Pot</span>
-                <span class="text-yellow-400 font-mono">${{ winAmount || 0 }}</span>
-              </div>
-              <div class="flex justify-between text-xs">
-                <span class="text-gray-400">You wagered</span>
-                <span class="text-gray-200 font-mono">${{ heroWagered || 0 }}</span>
-              </div>
-              <div class="flex justify-between text-xs border-t border-gray-700/30 pt-2">
-                <span class="text-gray-300 font-semibold">Net</span>
-                <span class="font-mono font-bold text-sm" :class="(heroNetProfit || 0) >= 0 ? 'text-green-400' : 'text-red-400'">
-                  {{ (heroNetProfit || 0) >= 0 ? '+' : '' }}${{ heroNetProfit || 0 }}
-                </span>
-              </div>
-            </div>
-
-            <!-- Hand made (if hero didn't fold) -->
-            <div v-if="analysis?.madeHand && !heroFolded" class="bg-gray-800/40 rounded-lg p-3">
-              <div class="text-xs text-gray-400 mb-1">Your hand</div>
-              <div class="text-sm font-semibold text-white">{{ analysis.handDescription }}</div>
-              <div class="text-xs text-gray-400">{{ HAND_RANK_NAMES[analysis.madeHand.rank] }}</div>
+            <!-- Financials: one line -->
+            <div class="flex flex-wrap items-baseline justify-between gap-x-3 gap-y-0.5 rounded-lg bg-gray-800/40 px-2.5 py-1.5 text-xs">
+              <span class="flex items-baseline gap-1.5"><span class="text-gray-400">Pot</span><span class="font-mono text-yellow-400">${{ winAmount || 0 }}</span></span>
+              <span class="flex items-baseline gap-1.5"><span class="text-gray-400">You put in</span><span class="font-mono text-gray-200">${{ heroWagered || 0 }}</span></span>
+              <span class="flex items-baseline gap-1.5">
+                <span class="font-semibold text-gray-300">Net</span>
+                <span class="font-mono text-sm font-bold" :class="(heroNetProfit || 0) >= 0 ? 'text-green-400' : 'text-red-400'">{{ (heroNetProfit || 0) >= 0 ? '+' : '−' }}${{ Math.abs(heroNetProfit || 0) }}</span>
+              </span>
             </div>
       </div>
     </PanelCard>
@@ -360,18 +352,24 @@ function isInRange(hands: string[]): boolean {
     />
 
     <!-- Numbers: four tiles, the full breakdown behind them -->
-    <PanelCard id="numbers" title="Numbers">
+    <PanelCard v-if="street !== 'showdown'" id="numbers" title="Numbers">
+      <template #actions>
+        <button
+          v-if="analysis && holeCards"
+          class="rounded px-1.5 py-0.5 text-[0.65rem] text-gray-400 underline underline-offset-2 hover:text-gray-200"
+          @click="emit('update:dialog', 'breakdown')"
+        >
+          Full breakdown
+        </button>
+      </template>
       <template v-if="analysis && holeCards">
         <div>
-        <div class="flex items-center justify-between">
-          <span class="text-gray-400 text-xs">Your Hand</span>
-          <span class="font-mono text-base">{{ formatHoleCards(holeCards) }}</span>
-        </div>
-        <div class="mt-1 flex items-center gap-2">
+        <div class="flex flex-wrap items-center gap-x-2 gap-y-1">
+          <span class="font-mono text-sm font-semibold">{{ formatHoleCards(holeCards) }}</span>
           <span class="px-2 py-0.5 rounded text-xs font-semibold text-white" :class="tierColor">
             {{ analysis.preflopTierLabel }}
           </span>
-          <UTooltip text="Classic Chen formula — raw preflop hand strength (0-20). Based on pairs, suited cards, connectedness, and high cards. Does not account for position or playstyle.">
+          <UTooltip class="short:hidden" text="Classic Chen formula — raw preflop hand strength (0-20). Based on pairs, suited cards, connectedness, and high cards. Does not account for position or playstyle.">
             <span class="text-gray-400 text-xs border-b border-dotted border-gray-600 cursor-help">Chen: {{ analysis.chenScore }}</span>
           </UTooltip>
           <UTooltip text="Chen+ — position- and style-adjusted hand strength. Adds bonuses for late position (BTN/CO), suited connectors for loose players, and big cards for tight-aggressive players. This is what bots use for decisions.">
@@ -383,45 +381,53 @@ function isInRange(hands: string[]): boolean {
         </div>
       </div>
 
-        <div class="mt-3 grid grid-cols-4 gap-1.5">
+        <div class="mt-2 grid grid-cols-4 gap-1.5">
           <UTooltip :text="facingBetEquity ? 'Your chance of winning, discounted because a player who bets holds better than a random hand. The figure against random hands is in the breakdown below.' : 'Your chance of winning if the hand is dealt out, from 1,000 simulated runouts against random hands.'">
-            <div class="cursor-help rounded-lg bg-gray-800/60 px-2 py-2">
+            <div class="cursor-help rounded-lg bg-gray-800/60 px-2 py-1">
               <div class="text-[0.6rem] leading-tight text-gray-400">Win chance</div>
-              <div class="mt-1 font-mono text-base font-bold tabular-nums" :class="equityColor">{{ Math.round(facingBetEquity ? analysis.equityVsRange : analysis.equity) }}%</div>
+              <div class="font-mono text-base font-bold tabular-nums" :class="equityColor">{{ Math.round(facingBetEquity ? analysis.equityVsRange : analysis.equity) }}%</div>
             </div>
           </UTooltip>
           <UTooltip text="The share of the final pot your call makes up. Calling pays when your win chance is higher than this.">
-            <div class="cursor-help rounded-lg bg-gray-800/60 px-2 py-2">
+            <div class="cursor-help rounded-lg bg-gray-800/60 px-2 py-1">
               <div class="text-[0.6rem] leading-tight text-gray-400">Pot odds</div>
-              <div class="mt-1 font-mono text-base font-bold tabular-nums" :class="potOdds ? (potOddsVerdict?.pass ? 'text-green-400' : 'text-red-400') : 'text-gray-400'">
+              <div class="font-mono text-base font-bold tabular-nums" :class="potOdds ? (potOddsVerdict?.pass ? 'text-green-400' : 'text-red-400') : 'text-gray-400'">
                 {{ potOdds ? `${Math.round(parseFloat(potOdds.percentage))}%` : '—' }}
               </div>
             </div>
           </UTooltip>
           <UTooltip text="Cards still in the deck that improve your hand. Only draws one of your own cards takes part in.">
-            <div class="cursor-help rounded-lg bg-gray-800/60 px-2 py-2">
+            <div class="cursor-help rounded-lg bg-gray-800/60 px-2 py-1">
               <div class="text-[0.6rem] leading-tight text-gray-400">Outs</div>
-              <div class="mt-1 font-mono text-base font-bold tabular-nums" :class="hasOuts ? 'text-white' : 'text-gray-400'">{{ hasOuts ? analysis.totalOuts : '—' }}</div>
+              <div class="font-mono text-base font-bold tabular-nums" :class="hasOuts ? 'text-white' : 'text-gray-400'">{{ hasOuts ? analysis.totalOuts : '—' }}</div>
             </div>
           </UTooltip>
           <UTooltip text="Your stack divided by the pot. Under 4 you are close to committed; over 10, be careful putting it all in with one pair.">
-            <div class="cursor-help rounded-lg bg-gray-800/60 px-2 py-2">
+            <div class="cursor-help rounded-lg bg-gray-800/60 px-2 py-1">
               <div class="text-[0.6rem] leading-tight text-gray-400">Stack / pot</div>
-              <div class="mt-1 font-mono text-base font-bold tabular-nums text-white">{{ heroChips && pot ? Math.round(parseFloat(spr)) : '—' }}</div>
+              <div class="font-mono text-base font-bold tabular-nums text-white">{{ heroChips && pot ? Math.round(parseFloat(spr)) : '—' }}</div>
             </div>
           </UTooltip>
         </div>
 
-        <button
-          class="mt-2.5 flex w-full items-center justify-center gap-1 text-[0.7rem] text-gray-400 hover:text-gray-200"
-          :aria-expanded="showDetails"
-          @click="showDetails = !showDetails"
-        >
-          <UIcon :name="showDetails ? 'i-lucide-chevron-up' : 'i-lucide-chevron-down'" class="h-3.5 w-3.5" />
-          {{ showDetails ? 'Hide the breakdown' : 'Full breakdown: equity, hand odds, expected value, draws' }}
-        </button>
+      </template>
+      <div v-else class="py-1 text-center text-xs text-gray-400">Waiting for the deal.</div>
+    </PanelCard>
 
-        <div v-if="showDetails" class="mt-3 space-y-3">
+    <OpponentCard
+      :opponents="opponents"
+      :focus-name="focus.name"
+      :focus-label="focus.label"
+      :pinned="focus.pinned"
+      @pin="emit('pin', $event)"
+      @profile="emit('profile', $event)"
+    />
+
+    <HandLogCard :log="handLog" :hero-cards="holeCards ? formatHoleCards(holeCards) : ''" />
+
+    <UModal :open="dialog === 'breakdown'" title="Full breakdown" description="Equity, hand odds, pot odds, expected value and draws" @update:open="(v: boolean) => { if (!v) emit('update:dialog', null) }">
+      <template #body>
+        <div v-if="analysis && holeCards" class="space-y-3">
           <!-- Made Hand -->
           <div v-if="street !== 'preflop'" class="border-t border-gray-700/50 pt-3">
             <div class="text-xs text-gray-400">Current Hand</div>
@@ -602,22 +608,12 @@ function isInRange(hands: string[]): boolean {
             <div v-else class="text-xs text-gray-400 italic">No active draws</div>
           </div>
         </div>
+        <p v-else class="text-xs text-gray-400">Waiting for the deal.</p>
       </template>
-      <div v-else class="py-4 text-center text-xs text-gray-400">Waiting for the deal.</div>
-    </PanelCard>
+    </UModal>
 
-    <OpponentCard
-      :opponents="opponents"
-      :focus-name="focus.name"
-      :focus-label="focus.label"
-      :pinned="focus.pinned"
-      @pin="emit('pin', $event)"
-      @profile="emit('profile', $event)"
-    />
-
-    <HandLogCard :log="handLog" :hero-cards="holeCards ? formatHoleCards(holeCards) : ''" />
-
-    <PanelCard id="session" title="Session" :default-open="false">
+    <UModal :open="dialog === 'session'" title="Session" description="This session at this table" @update:open="(v: boolean) => { if (!v) emit('update:dialog', null) }">
+      <template #body>
       <div class="space-y-3">
         <template v-if="sessionStats">
           <!-- Key metrics -->
@@ -750,9 +746,11 @@ function isInRange(hands: string[]): boolean {
           Play a hand to start tracking...
         </div>
       </div>
-    </PanelCard>
+      </template>
+    </UModal>
 
-    <PanelCard id="ranges" title="Ranges" :default-open="false">
+    <UModal :open="dialog === 'ranges'" title="Ranges" description="Standard ranges for your position" @update:open="(v: boolean) => { if (!v) emit('update:dialog', null) }">
+      <template #body>
       <div class="space-y-3">
         <div class="text-xs text-gray-400 mb-2">
           Position: <span class="text-white font-semibold">{{ position }}</span>
@@ -821,6 +819,7 @@ function isInRange(hands: string[]): boolean {
           </div>
         </div>
       </div>
-    </PanelCard>
+      </template>
+    </UModal>
   </div>
 </template>
