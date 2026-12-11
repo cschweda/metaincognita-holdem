@@ -27,6 +27,7 @@ export default defineNuxtConfig({
 
   app: {
     head: {
+      htmlAttrs: { lang: 'en' },
       title: 'No Limit Hold\'em Simulator',
       meta: [
         { name: 'description', content: 'Browser-based No-Limit Texas Hold\'em poker simulator with intelligent bot opponents, real-time hand analysis, and comprehensive stats. Learn poker strategy through practice.' },

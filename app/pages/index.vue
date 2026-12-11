@@ -14,7 +14,6 @@ import type { Card } from '~/utils/cards'
 import type { GameSettings } from '~/components/SetupScreen.vue'
 import { decideBotAction, applyTilt, updateTilt, decayTilt, createTiltState, effectiveTiltSeverity } from '~/utils/botDecision'
 import { parseHeroHandRecord, actedInLine } from '~/utils/heroRecord'
-import { computeObservedStats } from '~/utils/observedStats'
 import { bestHand, HAND_RANK_NAMES, describeHand } from '~/utils/handAnalysis'
 import { calculateSidePots, awardPots } from '~/utils/sidePots'
 import { actsLastPostflop } from '~/utils/bettingEngine'
@@ -31,6 +30,10 @@ import { useNemesisStore } from '~/stores/nemesis'
 import { blendProfiles } from '~/utils/heroModel'
 import { shuffle } from '~/utils/shuffle'
 import { isPro as isProBot } from '~/utils/botDescriptions'
+import { useTableCoach } from '~/composables/useTableCoach'
+import { CHIP_FORMAT_KEY, formatChips, type ChipUnit } from '~/utils/chipFormat'
+import { cleanHeroName, uniqueSeatNames } from '~/utils/seatNames'
+import type { CoachAction } from '~/utils/coach'
 
 const phase = ref<'setup' | 'table' | 'timeout' | 'busted'>('setup')
 const { session, initSession, recordHand, adoptStoredHands, resetSession, downloadJSON, downloadCSV } = useSessionStats()
@@ -193,14 +196,19 @@ const tableCleared = computed(() =>
 
 const heroPosition = computed(() => positions.value[0] || 'BTN')
 
-// Observed at this table — parsed from the session's recorded hands, never
-// from persona config. The panel asks for 10 hands before it prints reads.
-const opponentStats = computed(() => {
-  if (!settings.value) return []
-  const observed = computeObservedStats(session.value?.hands ?? [])
-  return settings.value.botConfigs.slice(0, settings.value.playerCount - 1).map(bot =>
-    observed.get(bot.name) ?? { name: bot.name, handsPlayed: 0, vpip: 0, pfr: 0, af: 0, wtsd: 0 })
-})
+// How chip amounts are written across the table: dollars or big blinds.
+// Provided to every table component (utils/chipFormat.ts).
+const chipUnit = ref<ChipUnit>(loadSetting('holdem-chip-unit') === 'bb' ? 'bb' : '$')
+watch(chipUnit, v => saveSetting('holdem-chip-unit', v))
+const fmt = (n: number) => formatChips(n, chipUnit.value, bb.value)
+provide(CHIP_FORMAT_KEY, fmt)
+
+function loadSetting(key: string): string | null {
+  try { return localStorage.getItem(key) } catch { return null }
+}
+function saveSetting(key: string, value: string) {
+  try { localStorage.setItem(key, value) } catch { /* not saved; the setting still applies */ }
+}
 
 // Showdown players — all non-folded players with cards and hand descriptions
 const showdownPlayers = computed(() => {
@@ -369,6 +377,50 @@ const engine = useGameEngine({
 
 const commentary = useCommentary({ ...gs, positions, bb })
 
+// ─── Coach, opponent reads, decision reviews ──────────────────
+// Reads are built from what the bots have done at this table (the session's
+// recorded hands), never from persona config.
+const coach = useTableCoach({
+  gs,
+  hands: computed(() => session.value?.hands ?? []),
+  opponentNames: computed(() =>
+    settings.value ? settings.value.botConfigs.slice(0, settings.value.playerCount - 1).map(b => b.name) : []),
+  heroPosition,
+  bb,
+  fmt,
+})
+
+function openBotProfile(name: string) {
+  const i = settings.value?.botConfigs.findIndex(b => b.name === name) ?? -1
+  if (i >= 0) openBotSettings(i + 1)
+}
+
+// ─── Pause and auto-deal ──────────────────────────────────────
+// Pause holds the bots at their next "thinking" sleep, stops the hero's
+// inactivity clock, and locks the bet controls until play resumes.
+function setPaused(v: boolean) {
+  engine.paused.value = v
+  if (v) { if (timeoutTimer) clearTimeout(timeoutTimer) }
+  else resetTimeout()
+}
+
+const autoDeal = ref(loadSetting('holdem-auto-deal') === 'on')
+watch(autoDeal, v => saveSetting('holdem-auto-deal', v ? 'on' : 'off'))
+let autoDealTimer: ReturnType<typeof setTimeout> | null = null
+const canDealNext = () =>
+  phase.value === 'table' && gs.street.value === 'showdown' && !gs.heroBusted.value && !tableCleared.value && !botModalOpen.value
+function scheduleAutoDeal() {
+  if (autoDealTimer) clearTimeout(autoDealTimer)
+  autoDealTimer = null
+  if (!autoDeal.value || engine.paused.value || !canDealNext()) return
+  autoDealTimer = setTimeout(() => {
+    if (autoDeal.value && !engine.paused.value && canDealNext()) dealNewHand()
+  }, config.session.autoDealDelayMs)
+}
+// Re-armed when a hand ends, when the switch flips, and when a pause (the
+// button, or leaving the page) lifts or a dialog closes.
+watch([() => gs.street.value, autoDeal, () => engine.paused.value, phase, botModalOpen], scheduleAutoDeal)
+
 // ─── Session milestones (derived from hand records) ──────────────
 const sessionMilestones = computed(() => {
   if (!session.value?.hands?.length) return []
@@ -410,19 +462,31 @@ const sessionMilestones = computed(() => {
 function onGameKeydown(e: KeyboardEvent) {
   if (phase.value !== 'table') return
   if (e.target instanceof HTMLInputElement || e.target instanceof HTMLTextAreaElement) return
-  if (!gs.heroTurn.value) return
+  // A dialog is open over the table: its keys are its own. (F pressed while
+  // reading a bot's profile used to fold the hand underneath.)
+  if (botModalOpen.value) return
+
+  // Table keys that are not hero actions: A auto-deal, P pause, D deal the next hand.
+  if (!e.metaKey && !e.ctrlKey && !e.altKey) {
+    const k = e.key.toLowerCase()
+    if (k === 'a') { e.preventDefault(); autoDeal.value = !autoDeal.value; return }
+    if (k === 'p') { e.preventDefault(); setPaused(!engine.paused.value); return }
+    if (k === 'd' && canDealNext()) { e.preventDefault(); dealNewHand(); return }
+  }
+  if (!gs.heroTurn.value || engine.paused.value) return
 
   // Bare F / C / R only — with Cmd/Ctrl/Alt held the key is the browser's
   // (Cmd+R must reload, not raise). utils/heroInput.ts
   const action = hotkeyAction(e)
   if (!action) return
   e.preventDefault()
-  if (action === 'fold') engine.handleFold()
+  if (action === 'fold') heroFold()
   else if (action === 'call') {
-    if (gs.toCall.value > 0) engine.handleCall(Math.min(gs.toCall.value, gs.maxRaise.value))
-    else engine.handleCheck()
+    if (gs.toCall.value > 0) heroCall()
+    else heroCheck()
   }
-  else heroRaise(potFractionRaiseTo({ pot: gs.pot.value, toCall: gs.toCall.value, heroBet: gs.hero.value?.betThisRound ?? 0 }, 0.5))
+  // R raises what the raise button shows (half the pot until a size is chosen)
+  else heroRaise(raiseAmount.value || potFractionRaiseTo({ pot: gs.pot.value, toCall: gs.toCall.value, heroBet: gs.hero.value?.betThisRound ?? 0 }, 0.5))
 }
 // Keep-alive: bind on activation, unbind on deactivation — with only the
 // mounted/unmounted pair, the cached page keeps intercepting f/c/r on every
@@ -444,11 +508,21 @@ onUnmounted(() => window.removeEventListener('keydown', onGameKeydown))
 function handleStart(gameSettings: GameSettings) {
   engine.cleanup() // invalidate any pending timers/loops from a prior game
   engine.resetTableReads() // a new table is a new read
-  settings.value = gameSettings
+  // One distinct, log-safe name per seat (utils/seatNames.ts)
+  const seatNames = uniqueSeatNames(
+    cleanHeroName(gameSettings.heroName, config.betting.defaultHeroName),
+    gameSettings.botConfigs.map(b => b.name),
+  )
+  settings.value = {
+    ...gameSettings,
+    heroName: seatNames.hero,
+    botConfigs: gameSettings.botConfigs.map((b, i) => (b.name === seatNames.bots[i] ? b : { ...b, name: seatNames.bots[i]! })),
+  }
   gs.dealerSeat.value = Math.floor(Math.random() * gameSettings.playerCount)
   phase.value = 'table'
   initSession(gameSettings.stakeLevel, gameSettings.playerCount, startingStack.value)
   heroProfileStore.reset()
+  coach.startSession()
   // Set commentary directly from setup choice — no localStorage middleman
   commentary.enabled.value = gameSettings.commentaryMode !== 'off'
   commentary.mode.value = gameSettings.commentaryMode === 'tv' ? 'tv' : 'hero'
@@ -458,16 +532,48 @@ function handleStart(gameSettings: GameSettings) {
   engine.schedule(dealNewHand, 300)
 }
 
-// Hero raise wrapper — records postflop bet sizing for the bots' tell detection
+// ─── Hero actions ─────────────────────────────────────────────
+// Every way the hero can act (buttons, hotkeys, a queued pre-action, the
+// coach's "play it") goes through these four, so each decision is reviewed
+// against the coach's advice as it stood BEFORE the action was applied.
+// The raise-to shown on the raise button; bound to BetControls so the R key
+// raises the same amount.
+const raiseAmount = ref(0)
+
+function heroFold() {
+  if (!gs.heroTurn.value) return
+  coach.noteDecision({ type: 'fold' })
+  engine.handleFold()
+}
+function heroCheck() {
+  if (!gs.heroTurn.value) return
+  coach.noteDecision({ type: 'check' })
+  engine.handleCheck()
+}
+function heroCall() {
+  if (!gs.heroTurn.value) return
+  const amount = Math.min(gs.toCall.value, gs.maxRaise.value)
+  coach.noteDecision({ type: 'call', amount })
+  engine.handleCall(amount)
+}
+// Records postflop bet sizing for the bots' tell detection
 function heroRaise(amount: number) {
+  if (!gs.heroTurn.value) return
   // A short all-in has closed the betting to the hero: the only options are
   // call or fold, and a "raise" (the R key) must not be logged as a bet size.
-  if (!gs.heroCanRaise.value) { engine.handleCall(); return }
+  if (!gs.heroCanRaise.value) { heroCall(); return }
+  coach.noteDecision({ type: 'raise', amount })
   if (gs.street.value !== 'preflop' && gs.pot.value > 0) {
     heroProfileStore.recordHeroBetSizing(amount / gs.pot.value)
     heroPendingSizings.push(amount / gs.pot.value)
   }
   engine.handleRaise(amount)
+}
+function coachAct(action: CoachAction, amount?: number) {
+  if (action === 'FOLD') heroFold()
+  else if (action === 'CHECK') heroCheck()
+  else if (action === 'CALL') heroCall()
+  else if (amount) heroRaise(amount)
 }
 
 function findPersonaTiltMultiplier(name?: string): number {
@@ -493,6 +599,8 @@ function shuffleDeck(): Card[] {
 }
 
 function dealNewHand() {
+  if (autoDealTimer) { clearTimeout(autoDealTimer); autoDealTimer = null }
+  coach.startHand()
   const count = settings.value?.playerCount || 2
   const alive = Array.from({ length: count }, (_, i) => !gs.playerStates.value[i]?.eliminated)
   if (alive.filter(Boolean).length < 2) return // table cleared — nobody to play
@@ -755,6 +863,7 @@ function handleRebuy() {
   engine.cleanup()
   engine.resetTableReads() // a new table is a new read
   initSession(settings.value!.stakeLevel, settings.value!.playerCount, startingStack.value)
+  coach.startSession()
   gs.playerStates.value = []
   phase.value = 'table'
   resetTimeout()
@@ -771,11 +880,8 @@ function backToSetup() {
   gs.dealt.value = false
 }
 
-function formatPot(n: number): string {
-  if (n >= 10000) return `$${(n / 1000).toFixed(1)}k`
-  if (Number.isInteger(n)) return `$${n}`
-  return `$${n.toFixed(2)}`
-}
+// Chip amounts everywhere on the table page, in the unit the player chose
+const formatPot = fmt
 
 // Handle queued actions when hero's turn comes
 // What it cost to call when "Pre-call" was pressed. A queued call is consent
@@ -793,9 +899,9 @@ watch(() => gs.waitingForHero.value, (isHeroTurn) => {
     queuedAction.value = null
     nextTick(() => {
       const action = resolveQueuedAction(queued, gs.toCall.value)
-      if (action === 'fold') engine.handleFold()
-      else if (action === 'check') engine.handleCheck()
-      else if (action === 'call') engine.handleCall(gs.toCall.value)
+      if (action === 'fold') heroFold()
+      else if (action === 'check') heroCheck()
+      else if (action === 'call') heroCall()
     })
   }
 })
@@ -877,18 +983,18 @@ watch(() => gs.waitingForHero.value, (isHeroTurn) => {
             </UButton>
           </NuxtLink>
         </div>
-        <p class="text-xs text-gray-600">
+        <p class="text-xs text-gray-400">
           Re-buy starts a new session — your bust-out is recorded separately.
         </p>
       </div>
     </div>
 
     <!-- Game Table -->
-    <div v-else-if="phase === 'table'" class="p-4">
+    <div v-else-if="phase === 'table'" class="p-3 sm:p-4">
       <!-- Top bar -->
-      <div class="flex flex-wrap items-center justify-between gap-y-2 mb-4 max-w-7xl mx-auto">
+      <div class="flex flex-wrap items-center gap-x-2 gap-y-2 mb-3 max-w-[110rem] mx-auto">
         <UButton
-          variant="ghost"
+          variant="outline"
           color="neutral"
           size="sm"
           icon="i-lucide-arrow-left"
@@ -896,15 +1002,30 @@ watch(() => gs.waitingForHero.value, (isHeroTurn) => {
         >
           {{ careerMode ? 'Leave table' : 'Setup' }}
         </UButton>
+        <UTooltip text="Hold the bots and the inactivity clock. Key: P">
+          <UButton
+            variant="outline"
+            color="neutral"
+            size="sm"
+            :icon="engine.paused.value ? 'i-lucide-play' : 'i-lucide-pause'"
+            :aria-pressed="engine.paused.value"
+            @click="setPaused(!engine.paused.value)"
+          >
+            {{ engine.paused.value ? 'Resume' : 'Pause' }}
+          </UButton>
+        </UTooltip>
 
-        <div class="flex flex-wrap items-center gap-2 sm:gap-4">
-          <span class="text-xs text-gray-600 font-mono">Hand #{{ session.handsPlayed + (gs.dealt.value ? 1 : 0) }}</span>
-          <span class="text-sm text-gray-400">
-            {{ stake?.name }} — ${{ stake?.sb }}/${{ stake?.bb }}
-          </span>
+        <div class="flex flex-wrap items-baseline gap-x-3 gap-y-1 pl-1 text-sm">
+          <h1 class="font-semibold text-white">
+            {{ settings?.playerCount === 6 ? '6-Max ' : settings?.playerCount === 2 ? 'Heads-up ' : '' }}NL Hold'em ${{ stake?.sb }}/${{ stake?.bb }}
+          </h1>
+          <span class="text-gray-400 font-mono text-xs">Hand #{{ session.handsPlayed + (gs.dealt.value ? 1 : 0) }}</span>
           <span class="text-xs px-2 py-0.5 rounded bg-gray-800 text-gray-300 uppercase tracking-wide">
             {{ gs.street.value }}
           </span>
+        </div>
+
+        <div class="ml-auto flex flex-wrap items-center gap-2">
           <div
             v-if="gs.hero.value"
             class="flex items-center gap-1.5 bg-gray-800/80 border border-gray-700/50 rounded-lg px-3 py-1"
@@ -922,14 +1043,42 @@ watch(() => gs.waitingForHero.value, (isHeroTurn) => {
                 ? (gs.hero.value.chips >= startingStack ? 'text-green-500/60' : 'text-red-500/60')
                 : 'invisible'"
             >
-              ({{ gs.hero.value.chips >= startingStack ? '+' : '' }}{{ formatPot(gs.hero.value.chips - startingStack) }})
+              ({{ gs.hero.value.chips >= startingStack ? '+' : '−' }}{{ formatPot(Math.abs(gs.hero.value.chips - startingStack)) }})
             </span>
           </div>
-        </div>
 
-        <div class="flex items-center gap-2">
+          <UTooltip text="Show chip amounts in dollars or in big blinds">
+            <div class="flex rounded-lg border border-gray-700/60 bg-gray-800/70 p-0.5" role="radiogroup" aria-label="Chip amounts">
+              <button
+                v-for="u in (['$', 'bb'] as const)"
+                :key="u"
+                role="radio"
+                :aria-checked="chipUnit === u"
+                class="px-2.5 py-1 rounded-md text-xs font-semibold transition-colors"
+                :class="chipUnit === u ? 'bg-gray-600 text-white' : 'text-gray-400 hover:text-gray-200'"
+                @click="chipUnit = u"
+              >
+                {{ u === '$' ? '$' : 'BB' }}
+              </button>
+            </div>
+          </UTooltip>
+
+          <UTooltip text="Deal the next hand a few seconds after each one ends. Key: A">
+            <button
+              role="switch"
+              :aria-checked="autoDeal"
+              class="flex items-center gap-2 rounded-lg border border-gray-700/60 bg-gray-800/70 px-2.5 py-1.5 text-xs font-semibold text-gray-200 hover:border-gray-500"
+              @click="autoDeal = !autoDeal"
+            >
+              <span class="relative inline-block h-3.5 w-6 rounded-full transition-colors" :class="autoDeal ? 'bg-emerald-500' : 'bg-gray-600'">
+                <span class="absolute top-0.5 h-2.5 w-2.5 rounded-full bg-white transition-all" :class="autoDeal ? 'left-3' : 'left-0.5'" />
+              </span>
+              Auto-deal
+            </button>
+          </UTooltip>
+
           <NuxtLink to="/stats">
-            <UButton variant="ghost" color="neutral" size="sm" icon="i-lucide-bar-chart-2">
+            <UButton variant="outline" color="neutral" size="sm" icon="i-lucide-bar-chart-2">
               Stats
             </UButton>
           </NuxtLink>
@@ -941,7 +1090,7 @@ watch(() => gs.waitingForHero.value, (isHeroTurn) => {
         <!-- Commentary column (left). Sticks below the app bar (h-9 = 2.25rem)
              plus the original 1rem gap, so it doesn't slide under the hub exit
              while you scroll a long hand. -->
-        <div class="hidden xl:block w-80 shrink-0 xl:sticky xl:top-13">
+        <div class="hidden xl:block w-72 2xl:w-80 shrink-0 xl:sticky xl:top-13">
           <CommentaryPanel
             :lines="commentary.lines.value"
             :enabled="commentary.enabled.value"
@@ -956,38 +1105,60 @@ watch(() => gs.waitingForHero.value, (isHeroTurn) => {
             @update:norman-silence="commentary.normanSilence.value = $event"
             @update:norman-serious="commentary.normanSerious.value = $event"
             @update:lon-analysis="commentary.lonAnalysis.value = $event"
-            @update:paused="engine.paused.value = $event"
+            @update:paused="setPaused($event)"
           />
         </div>
         <!-- w-full: the parent is items-start, so without an explicit width this
              column shrink-wraps below xl and the table collapses to ~315px. -->
-        <div class="w-full flex-1 min-w-0 space-y-4">
-          <PokerTable :player-count="settings?.playerCount || 6">
+        <div class="w-full flex-1 min-w-0 space-y-3 pt-6 sm:pt-2">
+          <PokerTable
+            :player-count="settings?.playerCount || 6"
+            :dealer-seat="gs.dealt.value ? gs.dealerSeat.value : -1"
+          >
             <template #community>
               <PlayingCard
                 v-for="(card, i) in gs.visibleCommunity.value"
                 :key="i"
                 :card="card"
                 :face-up="true"
-                size="md"
+                size="board"
               />
               <div
                 v-for="i in (5 - gs.visibleCommunity.value.length)"
                 :key="'empty-' + i"
-                class="w-14 h-20 sm:w-20 sm:h-[7rem] rounded-lg border border-dashed border-green-800/40"
+                class="w-[clamp(3rem,7.6cqw,5rem)] aspect-[5/7] rounded-lg border border-dashed border-emerald-200/15"
               />
             </template>
 
             <template #pot>
-              <div class="text-center text-yellow-400 font-bold text-sm font-mono tabular-nums min-w-[5rem]">
-                Pot: {{ formatPot(gs.pot.value) }}
+              <div class="flex items-baseline gap-2 rounded-full bg-black/35 px-3 sm:px-4 py-0.5 sm:py-1 whitespace-nowrap">
+                <span class="text-xs sm:text-sm text-emerald-100/70">Pot</span>
+                <span class="text-sm sm:text-xl font-bold font-mono tabular-nums text-amber-300">{{ formatPot(gs.pot.value) }}</span>
+              </div>
+            </template>
+
+            <!-- Chips each player has put in this street, on the felt in front of them -->
+            <template #bet="{ seatIndex }">
+              <div
+                v-if="gs.street.value !== 'showdown' && (gs.playerStates.value[seatIndex]?.betThisRound ?? 0) > 0"
+                class="flex flex-col items-center gap-0.5"
+              >
+                <ChipStack
+                  :amount="gs.playerStates.value[seatIndex]!.betThisRound"
+                  :stake-level="settings?.stakeLevel || 3"
+                  compact
+                  class="hidden sm:flex"
+                />
+                <span class="rounded-full bg-black/40 px-1.5 text-[0.65rem] sm:text-sm font-bold font-mono tabular-nums text-amber-200 whitespace-nowrap">
+                  {{ formatPot(gs.playerStates.value[seatIndex]!.betThisRound) }}
+                </span>
               </div>
             </template>
 
             <template #seat="{ seatIndex }">
               <PlayerSeat
                 v-if="gs.playerStates.value[seatIndex]"
-                :name="gs.playerStates.value[seatIndex].name"
+                :name="gs.playerStates.value[seatIndex].isHero ? 'You' : gs.playerStates.value[seatIndex].name"
                 :chips="gs.playerStates.value[seatIndex].chips"
                 :position="positions[seatIndex] || ''"
                 :hole-cards="gs.playerStates.value[seatIndex].holeCards"
@@ -1007,12 +1178,36 @@ watch(() => gs.waitingForHero.value, (isHeroTurn) => {
             </template>
           </PokerTable>
 
-          <!-- Action status (between table and bet controls) -->
-          <div
-            v-if="gs.dealt.value && !gs.heroTurn.value && gs.street.value !== 'showdown' && gs.activePlayers.value.length > 1"
-            class="flex justify-center min-h-[2.75rem]"
-          >
-            <div class="bg-gray-900/80 backdrop-blur-sm border border-gray-700/50 rounded-2xl px-5 py-2.5 shadow-lg max-w-md">
+          <!-- Status line: one row of fixed height under the table, so nothing
+               below it moves as the action passes around -->
+          <div class="flex min-h-[3.25rem] flex-wrap items-center justify-center gap-x-3 gap-y-2">
+            <!-- Paused -->
+            <div
+              v-if="engine.paused.value"
+              class="inline-flex items-center gap-3 rounded-full border border-sky-500/50 bg-sky-900/40 px-5 py-2"
+            >
+              <UIcon name="i-lucide-pause" class="h-4 w-4 text-sky-300" />
+              <span class="text-sm font-semibold text-sky-100">Paused</span>
+              <button class="text-xs text-sky-200 underline underline-offset-2 hover:text-white" @click="setPaused(false)">resume</button>
+            </div>
+
+            <!-- Hero's turn -->
+            <div
+              v-else-if="gs.heroTurn.value"
+              class="inline-flex items-center gap-3 bg-amber-900/40 border-2 border-amber-500/60 rounded-full px-5 py-2 shadow-lg shadow-amber-500/10"
+            >
+              <div class="w-2.5 h-2.5 rounded-full bg-amber-400 animate-pulse" />
+              <span class="text-sm sm:text-base font-bold text-amber-200">
+                Your turn
+                <span class="text-amber-400/80 font-normal ml-1 font-mono tabular-nums">{{ gs.toCall.value > 0 ? `— ${formatPot(gs.toCall.value)} to call` : '— check or bet' }}</span>
+              </span>
+            </div>
+
+            <!-- Bot thinking -->
+            <div
+              v-else-if="gs.dealt.value && gs.street.value !== 'showdown' && gs.activePlayers.value.length > 1 && gs.activeSeat.value >= 0"
+              class="bg-gray-900/80 backdrop-blur-sm border border-gray-700/50 rounded-2xl px-5 py-2 shadow-lg max-w-md"
+            >
               <!-- Header: name + dots -->
               <div class="flex items-center gap-3">
                 <div class="flex gap-1.5 shrink-0">
@@ -1031,86 +1226,82 @@ watch(() => gs.waitingForHero.value, (isHeroTurn) => {
                   v-for="(factor, fi) in gs.botThinkingInsight.value.factors"
                   :key="fi"
                   class="text-[0.65rem] font-mono leading-tight"
-                  :class="fi === 0 ? 'text-gray-300' : 'text-gray-500'"
+                  :class="fi === 0 ? 'text-gray-300' : 'text-gray-400'"
                 >
-                  <span class="text-gray-600 mr-1">{{ fi === 0 ? '>' : ' ' }}</span>{{ factor }}
+                  <span class="text-gray-400 mr-1">{{ fi === 0 ? '>' : ' ' }}</span>{{ factor }}
                 </div>
               </div>
             </div>
-          </div>
 
-          <!-- Queued action (before hero's turn) -->
-          <div
-            v-if="queuedAction && !gs.heroTurn.value && !gs.hero.value?.folded && gs.street.value !== 'showdown'"
-            class="flex justify-center"
-          >
-            <div class="inline-flex items-center gap-3 bg-gray-800/60 border border-gray-600/40 rounded-full px-5 py-2">
+            <!-- Queued action (before hero's turn) -->
+            <div
+              v-if="queuedAction && !gs.heroTurn.value && !gs.hero.value?.folded && gs.street.value !== 'showdown'"
+              class="inline-flex items-center gap-3 bg-gray-800/60 border border-gray-600/40 rounded-full px-4 py-1.5"
+            >
               <span class="text-xs text-gray-400">Queued:</span>
               <span class="text-sm font-semibold uppercase" :class="{
                 'text-red-400': queuedAction === 'fold',
                 'text-gray-300': queuedAction === 'check',
                 'text-blue-400': queuedAction === 'call',
-              }">{{ queuedAction }}{{ queuedAction === 'call' ? ` $${queuedCallPrice}` : '' }}</span>
+              }">{{ queuedAction }}{{ queuedAction === 'call' ? ` ${formatPot(queuedCallPrice)}` : '' }}</span>
               <button
-                class="text-xs text-gray-500 hover:text-white underline underline-offset-2 transition-colors"
+                class="text-xs text-gray-400 hover:text-white underline underline-offset-2 transition-colors"
                 @click="queuedAction = null"
               >
                 cancel
               </button>
             </div>
-          </div>
 
-          <!-- Pre-action buttons (when not hero's turn yet) -->
-          <div
-            v-if="!gs.heroTurn.value && !gs.hero.value?.folded && gs.street.value !== 'showdown' && gs.dealt.value && !queuedAction"
-            class="flex justify-center gap-2"
-          >
-            <UTooltip text="Queue a fold — will execute when it's your turn. Click cancel to change your mind.">
-              <UButton size="xs" variant="ghost" color="error" @click="() => { queuedAction = 'fold' }">
-                Pre-fold
-              </UButton>
-            </UTooltip>
-            <UTooltip :text="gs.toCall.value > 0 ? `Queue a call of $${gs.toCall.value} — will execute when it\'s your turn, unless the price changes first` : 'Queue a check — will execute when it\'s your turn, unless someone bets first'">
-              <UButton size="xs" variant="ghost" color="neutral" @click="queueCallOrCheck">
-                Pre-{{ gs.toCall.value > 0 ? 'call' : 'check' }}
-              </UButton>
-            </UTooltip>
-          </div>
-
-          <!-- Hero's turn indicator -->
-          <div
-            v-if="gs.heroTurn.value"
-            class="flex justify-center"
-          >
-            <div class="inline-flex items-center gap-3 bg-amber-900/40 border-2 border-amber-500/60 rounded-full px-6 py-3 shadow-lg shadow-amber-500/10 animate-pulse">
-              <div class="w-3 h-3 rounded-full bg-amber-400" />
-              <span class="text-base font-bold text-amber-200">
-                Your Turn
-                <span class="text-amber-400/70 font-normal ml-1 font-mono tabular-nums">{{ gs.toCall.value > 0 ? `— $${gs.toCall.value} to call` : '— check or bet' }}</span>
-              </span>
-              <span class="text-[0.55rem] text-amber-500/50 ml-1">F/C/R</span>
+            <!-- Pre-action buttons (when not hero's turn yet) -->
+            <div
+              v-else-if="!gs.heroTurn.value && !gs.hero.value?.folded && gs.street.value !== 'showdown' && gs.dealt.value"
+              class="flex gap-2"
+            >
+              <UTooltip text="Queue a fold — will execute when it's your turn. Click cancel to change your mind.">
+                <UButton size="xs" variant="soft" color="error" @click="() => { queuedAction = 'fold' }">
+                  Pre-fold
+                </UButton>
+              </UTooltip>
+              <UTooltip :text="gs.toCall.value > 0 ? `Queue a call of ${formatPot(gs.toCall.value)} — will execute when it\'s your turn, unless the price changes first` : 'Queue a check — will execute when it\'s your turn, unless someone bets first'">
+                <UButton size="xs" variant="soft" color="neutral" @click="queueCallOrCheck">
+                  Pre-{{ gs.toCall.value > 0 ? 'call' : 'check' }}
+                </UButton>
+              </UTooltip>
             </div>
           </div>
 
-          <!-- Bet Controls (only when it's hero's turn) -->
-          <BetControls
-            v-if="gs.heroTurn.value"
-            :pot="gs.pot.value"
-            :to-call="gs.toCall.value"
-            :min-raise="gs.minRaise.value"
-            :max-raise="gs.maxRaise.value"
-            :hero-bet="gs.hero.value?.betThisRound ?? 0"
-            :raise-allowed="gs.heroCanRaise.value"
-            :bb="bb"
-            :enabled="true"
-            @fold="engine.handleFold"
-            @check="engine.handleCheck"
-            @call="engine.handleCall"
-            @raise="heroRaise"
-          />
+          <!-- Action dock: the bet controls stay on screen for the whole hand
+               (dimmed until it is the hero's turn); the buttons that follow a
+               hand take the same space, so the page keeps its height -->
+          <div class="flex min-h-[7.5rem] items-start justify-center">
+            <BetControls
+              v-if="gs.dealt.value && gs.street.value !== 'showdown' && gs.hero.value && !gs.hero.value.folded"
+              v-model:amount="raiseAmount"
+              :pot="gs.pot.value"
+              :to-call="gs.toCall.value"
+              :min-raise="gs.minRaise.value"
+              :max-raise="gs.maxRaise.value"
+              :hero-bet="gs.hero.value?.betThisRound ?? 0"
+              :raise-allowed="gs.heroCanRaise.value"
+              :bb="bb"
+              :street="gs.street.value"
+              :coach-raise-to="coach.mode.value === 'before' && coach.advice.value?.action === 'RAISE' ? coach.advice.value.raiseTo : null"
+              :enabled="gs.heroTurn.value && !engine.paused.value"
+              @fold="heroFold"
+              @check="heroCheck"
+              @call="heroCall"
+              @raise="heroRaise"
+            />
+
+            <p
+              v-else-if="gs.dealt.value && gs.street.value !== 'showdown' && gs.hero.value?.folded"
+              class="self-center text-sm text-gray-400"
+            >
+              You folded. The hand plays out<template v-if="autoDeal">, then the next one is dealt</template>.
+            </p>
 
           <!-- Showdown actions -->
-          <div v-if="gs.street.value === 'showdown'" class="flex justify-center gap-3">
+          <div v-else-if="gs.street.value === 'showdown'" class="flex flex-wrap items-center justify-center gap-3 self-center">
             <template v-if="gs.heroBusted.value">
               <UButton
                 v-if="freeRebuyAllowed(careerMode, config.session.rebuyEnabled)"
@@ -1118,7 +1309,7 @@ watch(() => gs.waitingForHero.value, (isHeroTurn) => {
                 size="lg"
                 @click="handleRebuy"
               >
-                Buy More Chips (${{ startingStack }})
+                Buy More Chips ({{ formatPot(startingStack) }})
               </UButton>
               <!-- Career: no free stack — the felted session settles against the bankroll -->
               <UButton
@@ -1148,11 +1339,15 @@ watch(() => gs.waitingForHero.value, (isHeroTurn) => {
             <UButton
               v-else
               color="primary"
-              size="lg"
+              size="xl"
               @click="dealNewHand"
             >
               Deal Next Hand
+              <kbd class="hidden sm:inline rounded bg-black/25 px-1.5 py-0.5 text-[0.65rem] font-semibold">D</kbd>
             </UButton>
+            <span v-if="autoDeal && !gs.heroBusted.value && !tableCleared" class="text-xs text-gray-400">
+              {{ engine.paused.value ? 'Auto-deal waits while paused' : 'Dealing the next hand shortly…' }}
+            </span>
             <UButton
               v-if="careerMode && !gs.heroBusted.value && (!gs.dealt.value || gs.street.value === 'showdown')"
               variant="outline"
@@ -1163,40 +1358,48 @@ watch(() => gs.waitingForHero.value, (isHeroTurn) => {
               Leave table (bank ${{ gs.hero.value?.chips ?? 0 }})
             </UButton>
           </div>
+          </div>
         </div>
 
         <!-- Stats column -->
-        <div class="w-full xl:w-80 xl:sticky xl:top-4 shrink-0 space-y-3">
-        <StatsPanel
-          :bb="bb"
-          :hole-cards="gs.heroHoleCards.value as [import('~/utils/cards').Card, import('~/utils/cards').Card] | null"
-          :community="gs.visibleCommunity.value"
-          :street="gs.street.value"
-          :num-opponents="gs.activePlayers.value.length - 1"
-          :position="heroPosition"
-          :pot="gs.pot.value"
-          :to-call="gs.toCall.value"
-          :hero-chips="gs.hero.value?.chips || 0"
-          :player-stats="opponentStats"
-          :hero-turn="gs.heroTurn.value"
-          :hero-folded="gs.hero.value?.folded || false"
-          :hero-won="gs.heroWonHand.value"
-          :win-amount="gs.heroWinAmount.value"
-          :hero-wagered="gs.heroTotalWagered.value"
-          :hero-net-profit="heroHandNet"
-          :winner-name="gs.handWinnerName.value"
-          :winner-cards="gs.handWinnerId.value >= 0 && gs.playerStates.value[gs.handWinnerId.value]?.holeCards ? gs.playerStates.value[gs.handWinnerId.value].holeCards!.map(c => displayCard(c)).join(' ') : ''"
-          :winner-hand="gs.handWinnerId.value >= 0 && gs.playerStates.value[gs.handWinnerId.value]?.holeCards && gs.visibleCommunity.value.length >= 3 ? describeHand(gs.playerStates.value[gs.handWinnerId.value].holeCards!, gs.visibleCommunity.value) : ''"
-          :showdown-players="showdownPlayers"
-          :session-stats="session"
-          :milestones="sessionMilestones"
-          @fold="engine.handleFold"
-          @check="engine.handleCheck"
-          @call="engine.handleCall"
-          @export-json="downloadJSON"
-          @export-csv="downloadCSV"
-          @reset-session="resetSession"
-        />
+        <div class="w-full xl:w-80 2xl:w-[23rem] shrink-0 xl:sticky xl:top-13 xl:max-h-[calc(100vh-4rem)] xl:overflow-y-auto xl:pr-1">
+          <StatsPanel
+            :analysis="coach.analysis.value"
+            :coach-mode="coach.mode.value"
+            :advice="coach.advice.value"
+            :reviews="coach.reviews.value"
+            :tally="coach.tally.value"
+            :opponents="coach.opponents.value"
+            :focus="coach.focus.value"
+            :hand-log="gs.handActionLog.value"
+            :hole-cards="gs.heroHoleCards.value as [import('~/utils/cards').Card, import('~/utils/cards').Card] | null"
+            :community="gs.visibleCommunity.value"
+            :street="gs.street.value"
+            :num-opponents="gs.activePlayers.value.length - 1"
+            :position="heroPosition"
+            :pot="gs.pot.value"
+            :to-call="gs.toCall.value"
+            :hero-chips="gs.hero.value?.chips || 0"
+            :hero-turn="gs.heroTurn.value && !engine.paused.value"
+            :hero-folded="gs.hero.value?.folded || false"
+            :hero-won="gs.heroWonHand.value"
+            :win-amount="gs.heroWinAmount.value"
+            :hero-wagered="gs.heroTotalWagered.value"
+            :hero-net-profit="heroHandNet"
+            :winner-name="gs.handWinnerName.value"
+            :winner-cards="gs.handWinnerId.value >= 0 && gs.playerStates.value[gs.handWinnerId.value]?.holeCards ? gs.playerStates.value[gs.handWinnerId.value].holeCards!.map(c => displayCard(c)).join(' ') : ''"
+            :winner-hand="gs.handWinnerId.value >= 0 && gs.playerStates.value[gs.handWinnerId.value]?.holeCards && gs.visibleCommunity.value.length >= 3 ? describeHand(gs.playerStates.value[gs.handWinnerId.value].holeCards!, gs.visibleCommunity.value) : ''"
+            :showdown-players="showdownPlayers"
+            :session-stats="session"
+            :milestones="sessionMilestones"
+            @act="coachAct"
+            @update:coach-mode="coach.mode.value = $event"
+            @pin="coach.pin"
+            @profile="openBotProfile"
+            @export-json="downloadJSON"
+            @export-csv="downloadCSV"
+            @reset-session="resetSession"
+          />
         </div>
       </div>
 
@@ -1210,7 +1413,7 @@ watch(() => gs.waitingForHero.value, (isHeroTurn) => {
       />
 
       <!-- Footer -->
-      <div class="flex items-center justify-center gap-4 py-4 mt-4 border-t border-gray-800/40 text-xs text-gray-600">
+      <div class="flex items-center justify-center gap-4 py-4 mt-4 border-t border-gray-800/40 text-xs text-gray-400">
         <NuxtLink to="/bots" class="hover:text-gray-400 transition-colors">Bots</NuxtLink>
         <span>&middot;</span>
         <NuxtLink to="/analysis" class="hover:text-gray-400 transition-colors">Bot Analysis</NuxtLink>

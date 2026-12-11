@@ -78,21 +78,21 @@ const typeStyles: Record<string, string> = {
       <div class="flex rounded-lg overflow-hidden border border-gray-700/50">
         <button
           class="flex-1 py-1.5 text-[0.6rem] font-semibold uppercase tracking-wider transition-colors"
-          :class="!enabled ? 'bg-gray-700 text-white' : 'text-gray-500 hover:text-gray-300'"
+          :class="!enabled ? 'bg-gray-700 text-white' : 'text-gray-400 hover:text-gray-300'"
           @click="emit('update:enabled', false); emit('update:mode', 'hero')"
         >
           Off
         </button>
         <button
           class="flex-1 py-1.5 text-[0.6rem] font-semibold uppercase tracking-wider transition-colors"
-          :class="enabled && mode === 'hero' ? 'bg-gray-700 text-white' : 'text-gray-500 hover:text-gray-300'"
+          :class="enabled && mode === 'hero' ? 'bg-gray-700 text-white' : 'text-gray-400 hover:text-gray-300'"
           @click="emit('update:enabled', true); emit('update:mode', 'hero')"
         >
           Hero POV
         </button>
         <button
           class="flex-1 py-1.5 text-[0.6rem] font-semibold uppercase tracking-wider transition-colors"
-          :class="enabled && mode === 'tv' ? 'bg-gray-700 text-white' : 'text-gray-500 hover:text-gray-300'"
+          :class="enabled && mode === 'tv' ? 'bg-gray-700 text-white' : 'text-gray-400 hover:text-gray-300'"
           @click="switchToTV"
         >
           TV
@@ -115,7 +115,7 @@ const typeStyles: Record<string, string> = {
         <div class="space-y-0.5">
           <div class="flex items-center justify-between">
             <span class="text-[0.55rem] text-blue-400/70">Mon Analysis</span>
-            <span class="text-[0.55rem] text-gray-500 tabular-nums">{{ lonAnalysis >= 95 ? 'Max' : lonAnalysis <= 5 ? 'Actions only' : `${lonAnalysis}%` }}</span>
+            <span class="text-[0.55rem] text-gray-400 tabular-nums">{{ lonAnalysis >= 95 ? 'Max' : lonAnalysis <= 5 ? 'Actions only' : `${lonAnalysis}%` }}</span>
           </div>
           <input
             type="range"
@@ -133,7 +133,7 @@ const typeStyles: Record<string, string> = {
         <div class="space-y-0.5">
           <div class="flex items-center justify-between">
             <span class="text-[0.55rem] text-amber-400/70">Chorman Style</span>
-            <span class="text-[0.55rem] text-gray-500 tabular-nums">{{ normanSerious <= 10 ? 'All quips' : normanSerious >= 90 ? 'All strategy' : normanSerious <= 30 ? 'Mostly fun' : normanSerious >= 70 ? 'Mostly serious' : 'Balanced' }}</span>
+            <span class="text-[0.55rem] text-gray-400 tabular-nums">{{ normanSerious <= 10 ? 'All quips' : normanSerious >= 90 ? 'All strategy' : normanSerious <= 30 ? 'Mostly fun' : normanSerious >= 70 ? 'Mostly serious' : 'Balanced' }}</span>
           </div>
           <input
             type="range"
@@ -155,7 +155,7 @@ const typeStyles: Record<string, string> = {
         <div class="space-y-0.5">
           <div class="flex items-center justify-between">
             <span class="text-[0.55rem] text-amber-400/70">Chorman Frequency</span>
-            <span class="text-[0.55rem] text-gray-500 tabular-nums">{{ normanSilence >= 80 ? 'Rare' : normanSilence >= 60 ? 'Selective' : normanSilence >= 40 ? 'Regular' : normanSilence >= 20 ? 'Chatty' : 'Nonstop' }}</span>
+            <span class="text-[0.55rem] text-gray-400 tabular-nums">{{ normanSilence >= 80 ? 'Rare' : normanSilence >= 60 ? 'Selective' : normanSilence >= 40 ? 'Regular' : normanSilence >= 20 ? 'Chatty' : 'Nonstop' }}</span>
           </div>
           <input
             type="range"
@@ -184,7 +184,7 @@ const typeStyles: Record<string, string> = {
         class="absolute inset-0 overflow-y-auto p-3 space-y-2"
         @scroll="onScroll"
       >
-      <div v-if="lines.length === 0" class="text-center text-gray-600 text-xs py-8">
+      <div v-if="lines.length === 0" class="text-center text-gray-400 text-xs py-8">
         Waiting for the action to start...
       </div>
       <div
@@ -213,7 +213,7 @@ const typeStyles: Record<string, string> = {
 
     <!-- Disabled state -->
     <div v-else class="flex-1 flex items-center justify-center">
-      <span class="text-xs text-gray-600">Commentary off</span>
+      <span class="text-xs text-gray-400">Commentary off</span>
     </div>
   </div>
 </template>
