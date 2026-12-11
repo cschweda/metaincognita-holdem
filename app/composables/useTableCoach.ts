@@ -9,7 +9,8 @@ import type { Card } from '~/utils/cards'
 import { analyzeHand, type HandAnalysis } from '~/utils/handAnalysis'
 import { computeObservedStats, emptyObservedStats, type RecordedHandLike } from '~/utils/observedStats'
 import { readOpponent, pickFocusOpponent, FOCUS_REASON_LABEL } from '~/utils/opponentRead'
-import { coachAdvice, gradeDecision, readPreflopSituation, type CoachAdvice, type HeroDecision } from '~/utils/coach'
+import { coachAdvice, gradeDecision, readPreflopSituation, spotSeed, type CoachAdvice, type HeroDecision } from '~/utils/coach'
+import { mulberry32 } from '~/utils/rng'
 import type { useGameState } from '~/composables/useGameState'
 import type { CoachMode, CoachReviewEntry } from '~/components/CoachCard.vue'
 import type { OpponentEntry } from '~/components/OpponentCard.vue'
@@ -42,26 +43,39 @@ export function useTableCoach(o: {
   const analysis = computed<HandAnalysis | null>(() => {
     const hole = gs.heroHoleCards.value as [Card, Card] | null
     if (!hole) return null
+    const board = gs.visibleCommunity.value
+    const opponentCount = Math.max(gs.activePlayers.value.length - 1, 1)
     return analyzeHand(
       hole,
-      gs.visibleCommunity.value,
+      board,
       gs.street.value,
-      Math.max(gs.activePlayers.value.length - 1, 1),
+      opponentCount,
       o.heroPosition.value,
       gs.toCall.value,
-      undefined,
+      // Seeded by the spot: the equity is a simulation, and an unseeded one
+      // would show a different number (and sometimes different advice) each
+      // time the pot changed.
+      mulberry32(spotSeed(hole, board, opponentCount)),
       gs.pot.value,
       { heroChips: gs.hero.value?.chips || 0, bb: o.bb.value },
     )
   })
 
   // ── The opponents: observed at this table, never read from persona config ──
+  // Depends on the recorded hands alone, so it runs when a hand is recorded
+  // and not on every action of the hand in progress.
+  const observed = computed(() => {
+    const stats = computeObservedStats(o.hands.value)
+    return new Map(o.opponentNames.value.map((name) => {
+      const s = stats.get(name) ?? emptyObservedStats(name)
+      return [name, { stats: s, read: readOpponent(s) }] as const
+    }))
+  })
   const opponents = computed<OpponentEntry[]>(() => {
-    const observed = computeObservedStats(o.hands.value)
     return o.opponentNames.value.map((name) => {
-      const stats = observed.get(name) ?? emptyObservedStats(name)
+      const { stats, read } = observed.value.get(name)!
       const seat = gs.playerStates.value.find(p => !p.isHero && p.name === name)
-      return { name, stats, read: readOpponent(stats), folded: !!seat?.folded, eliminated: !!seat?.eliminated }
+      return { name, stats, read, folded: !!seat?.folded, eliminated: !!seat?.eliminated }
     })
   })
 
@@ -105,6 +119,7 @@ export function useTableCoach(o: {
       canRaise: gs.heroCanRaise.value,
       preflop: gs.street.value === 'preflop' ? readPreflopSituation(gs.handActionLog.value, names, hero.name) : undefined,
       opponent: target,
+      opponentsInHand: Math.max(gs.activePlayers.value.length - 1, 0),
       fmt: o.fmt,
     })
   })

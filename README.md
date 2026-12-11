@@ -1,10 +1,10 @@
+![No Limit Hold'em Simulator](public/og-image.png)
+
 # No Limit Hold'em Simulator
 
 **[Live Demo](https://holdem.metaincognita.com/)**
 
-> **This is a free, open-source, single-player educational tool** -- no real money, no gambling, no multiplayer. The simulator itself is serious: nine logged audit rounds, real-time equity calculations, an observed-stats opponent HUD, and 27 bots with distinct playing styles. It just happens to also have funny commentary. Think of it as a poker training tool that doesn't take itself too seriously.
-
-![No Limit Hold'em Simulator](public/og-image.png)
+> **This is a free, open-source, single-player educational tool** -- no real money, no gambling, no multiplayer. The simulator itself is serious: ten logged audit rounds, real-time equity calculations, an observed-stats opponent HUD, and 27 bots with distinct playing styles. It just happens to also have funny commentary. Think of it as a poker training tool that doesn't take itself too seriously.
 
 | | |
 |---|---|
@@ -22,7 +22,7 @@ A browser-based No-Limit Texas Hold'em cash-game simulator with 27 heuristic bot
 - **One hand.** `dealNewHand` builds and Fisher-Yates-shuffles a deck with `Math.random`, deals two cards to each seat, burns and deals the whole board up front, and moves the button. `postBlindsAndStartBetting` posts the blinds, then `runBettingRound` walks the seats until nobody is left to act: a bot waits a random "thinking" delay and decides; the hero's turn stops the loop until you click or press a key. Every action goes through `applyEngineAction` in `app/utils/bettingEngine.ts`, which clamps raises to the legal minimum and to the stack. When a street starts, `startBettingRound` decides who has to act: nobody, if at most one player has chips left and owes nothing to an all-in. `advanceStreet` reveals the next street, or runs the board out when at most one player still has chips. At hand end the last player standing takes the pot; otherwise `calculateSidePots` and `awardPots` (`app/utils/sidePots.ts`) split it by each player's total investment over the five-card board, with every chip that went in (folded players' included) paid out. Bot tilt, your hero model and the hand record are updated, and you click **Deal Next Hand**. A bot that is out of chips is marked eliminated: from the next deal its seat gets no cards, no blind and no button, and position labels are laid out for the players still in.
 - **One bot decision.** `index.vue` takes the seat's configured stats, applies tilt (`applyTilt`), looks up the persona's consistency by the seat's preset, and builds a read on you (the session window, blended with the Nemesis book and scaled by that bot's familiarity when Nemesis is on), which it passes only while you are still in the hand. It passes those plus the bot's own two cards, the street-visible board, pot, bet to call, stack, seat label, whether the bot acts last among the players who can still act, whether the bet it faces is yours, and table context to `decideBotAction()` in `app/utils/botDecision.ts`. That function re-slices the board to the current street, rolls for a misplay, applies hero adaptation and table flow to a copy of the profile, runs the preflop or postflop branch logic, and applies a stack-commitment rule to the result. It returns `fold`, `check`, `call` or `raise` with a raise-to amount. See [Preflop Decision Flow](#preflop-decision-flow) and [Postflop Decision Flow](#postflop-decision-flow).
 - **What is saved.** Only `localStorage`: the current session and its hands (`holdem-session-stats`), the career (`holdem-career-v1`), the Nemesis book (`holdem-nemesis-v1`), three commentary slider values, four table preferences (coach mode, chip unit, auto-deal, collapsed panel cards), and the debug-log switch. See [Persistence](#persistence).
-- **How it is checked.** `yarn test` runs 65 Vitest files (1,410 tests). Two of them are regression gates on bot strength: the [exploit probe](#exploit-probe-adversarial-validation) plays nine degenerate scripted strategies against a pro lineup and fails if any wins 10 bb/100 or more, and the [composite probe](#composite-probe-round-8) measures single deviations from a solid baseline. GitHub Actions runs `yarn test` on every pull request and on pushes to `main`.
+- **How it is checked.** `yarn test` runs 66 Vitest files (1,435 tests). Two of them are regression gates on bot strength: the [exploit probe](#exploit-probe-adversarial-validation) plays nine degenerate scripted strategies against a pro lineup and fails if any wins 10 bb/100 or more, and the [composite probe](#composite-probe-round-8) measures single deviations from a solid baseline. GitHub Actions runs `yarn test` on every pull request and on pushes to `main`.
 - **Debug log.** Off by default. `holdemLog('on')` in the browser console makes that browser print each decision and each finished hand; the live per-decision lines show only your own hole cards, and bot cards appear in the block printed after the hand ends. See [Debug Hand Log](#debug-hand-log-browser-console).
 
 ### Bot AI
@@ -105,7 +105,7 @@ A browser-based No-Limit Texas Hold'em cash-game simulator with 27 heuristic bot
 
 ## Known Issues
 
-Everything the 2026-11-11 whole-app review found is fixed and logged as Round 9 in the [Audit Log](#audit-log). What remains are caveats on the PokerStars export:
+Everything the 2026-11-11 whole-app review (Round 9) and the 2026-12-11 audit of the coach and table page (Round 10) found is fixed and logged in the [Audit Log](#audit-log), with one exception: `yarn audit` reports advisories in build-time packages (Round 10, finding 12). The rest are caveats on the PokerStars export:
 
 - **It has not been loaded into a commercial tracker.** The export follows the PokerStars cash-game format and round-trips through this app's own importer; import into PokerTracker, Hold'em Manager or similar is untested.
 - **Some showdown wording is unconfirmed for lack of samples.** The showdown rules were derived from about 420 genuine PokerStars hold'em hand histories in open-source parser test suites and reproduce 785 of the 787 shown-hand descriptions there. Those samples do not settle the kicker qualifier on two same-named flushes or on four of a kind, or the wording of a straight flush and a royal flush; and the qualifier for the better of two three-of-a-kind hands is inferred.
@@ -130,7 +130,7 @@ Everything the 2026-11-11 whole-app review found is fixed and logged as Round 9 
 - [Getting Started](#getting-started)
 - [Project Structure](#project-structure)
 - [Configuration](#configuration)
-- [Test Suites](#test-suites) -- 1,410 tests across 65 files
+- [Test Suites](#test-suites) -- 1,435 tests across 66 files
 - [Poker Glossary](#poker-glossary)
 - [Security](#security) -- red/blue audit log
   - [Architecture & Threat Model](#architecture--threat-model) · [Audit Log](#audit-log) · [Security Headers](#security-headers) · [Accepted Risks](#accepted-risks)
@@ -146,7 +146,7 @@ Everything the 2026-11-11 whole-app review found is fixed and logged as Round 9 
 - 2-8 player tables with proper seat layout and position badges (UTG, MP, CO, BTN, SB, BB)
 - Casino-dark aesthetic: emerald felt, walnut rail, gold accents
 - Cards with CSS 3D flip animations
-- Click any unfolded opponent's cards to peek at their hand (learning tool; nothing gates it)
+- Click any unfolded opponent's cards to peek at their hand (learning tool; nothing gates it). Until a card is face up its rank and suit are not in the page at all
 - Each seat is a nameplate with an avatar, the stack, and the position badge on its corner; your seat is marked YOU and your cards are dealt larger
 - Chips a player has put in this street sit on the felt in front of them with the amount, and a gold dealer button marks the button seat
 - Cards, chips and the button are sized against the table's own width (CSS container units), not the window's, so the table holds together when the side panels take their share of the row
@@ -173,11 +173,12 @@ The first card of the side panel (`app/utils/coach.ts`, `app/components/CoachCar
 - **A raise has a size.** Opening: 2.5 big blinds (3 from the blinds) plus one for each limper. Re-raising an open: 3 times the raise in position, 3.5 out of position, plus one raise per caller. Raising again after that: 2.3 times the last raise. Betting after the flop: about two-thirds of the pot for value, half the pot for a thin value bet, a little over half as a semi-bluff. Raising a bet after the flop: three times the bet. A raise that would put in most of the stack (60% after the flop, 50% for a 3-bet, 40% beyond) becomes all-in. Sizes are whole chips at $1/$2 and above and quarter-chips below, never under the legal minimum or over the stack
 - **It describes the spot.** Before the flop the advice opens with what has happened: "One player limped in.", "Kabe Gaplan raised to $5 and one player called.", "Ann re-raised you to $20."
 - **Who bet matters.** Facing a bet after the flop, the equity the call is judged on moves with the bettor's read: down 6 points for a player who rarely bets or plays few hands, down 5 for one who calls a lot, down 3 for a tight-aggressive one, up 4 for a loose-aggressive one, up 7 for one who raises constantly. An early read (under 15 hands) counts for half and a fair read (under 40) for 80%. The card says when this happened and what the figure became
-- **Two plays change against a player who calls too much** (not facing a bet): one pair that would have been checked is bet for value, 35% bigger than usual; a semi-bluff is checked instead, because a bluff needs a fold
+- **Two plays change against a player who calls too much** (not facing a bet, and only when that player is your one opponent left in the hand): one pair that would have been checked is bet for value, 35% bigger than usual; a semi-bluff is checked instead, because a bluff needs a fold
 - **How firm.** The bar under the advice re-judges the same spot six points of equity weaker and six stronger (one Chen point before the flop) and shows the split: 50% for the advice itself, 25% for each neighbour. One colour means the answer does not change. It is a sensitivity check, not a solver's mixed strategy
 - **Play it.** On your turn a button under the advice plays it, raise size included. The bet controls also get a **Coach size** button that sets the raise to the coach's size
 - **Before / After / Off** (saved in `holdem-coach-mode`). *Before* shows the advice as soon as you are dealt in. *After* shows nothing until you have acted, then lists each decision of the hand against what the coach advised at that moment: the same action is a match (a raise must also be within 0.6 to 1.6 times the coach's size), an action that carried 25% or more of the bar is close, anything else differs. *Off* hides advice and stops reviewing. The card keeps a session count of decisions that matched
 - Every way of acting (buttons, hotkeys, a queued pre-action, the play-it button) is reviewed. A hand ended by the inactivity timeout is not
+- **The same spot always reads the same.** The win chance is a simulation of 1,000 runouts; it is seeded from your cards, the board and the number of opponents, so the number and the advice do not change while you look at them. It is still a sample, good to a point or two
 - The coach never sees an opponent's cards. Its read on a player is built only from recorded hands at this table
 
 ### Hand Ranges
@@ -209,7 +210,7 @@ The "About this opponent" card (`app/utils/observedStats.ts`, `app/utils/opponen
 - **Small samples.** There is no read under 5 hands. From 5 hands the read is marked early, from 15 fair, from 40 solid. The numbers the type is decided on are pulled toward an ordinary player (26% VPIP, 18% PFR, as many bets as calls) with the weight of 8 hands, so five folded hands are not yet a nit. The stat tiles show the raw figures
 - **Nine stats**, each with its sample in the tooltip: VPIP, PFR, aggression (bets and raises per call), 3-bet (re-raised when facing exactly one raise), fold to 3-bet (opened, was re-raised, folded), flop bet (the last preflop raiser bet a flop nobody had bet), fold to flop bet (first answer to that bet, until someone raises it), showdown (flops seen that reached one), wins at showdown (split pots count). A stat with no chances yet shows a dash
 - **Tips.** Up to three specific lines, each needing at least 5 chances: folds to 65% or more of flop bets, or 30% or fewer; folds to 65% or more of re-raises; re-raises 12% or more of opens; bets 80% or more of flops after raising, or 35% or fewer; limps 40% or more; sees 45% or more of flops to showdown
-- **Seen at showdown.** The last three hands the player turned over, with what they did on the river: bet it with no pair ("Bluffed the river with King-high"), called a bet with one pair or less, bet it with two pair or better, or simply showed. A shown bluff or light call is quoted as a tip
+- **Seen at showdown.** The last three hands the player turned over, with what they did on the river: bet it with no pair ("Bluffed the river with King-high"), called a bet with one pair or less, bet it with two pair or better, or simply showed. A hand no better than the five cards on the table counts as nothing: 3-2 on K-K-7-4-9 is a bluff, not a pair of kings. A shown bluff or light call is quoted as a tip
 - The link at the foot of the card opens that bot's profile, with the Nemesis scouting report on what it knows about you
 
 ### Betting Controls
@@ -225,7 +226,7 @@ The "About this opponent" card (`app/utils/observedStats.ts`, `app/utils/opponen
 - When a short all-in raises over you after you have acted, the Raise button and sizing controls are hidden: you may only call the difference or fold
 - Prominent bankroll display with running P&L and +/- from starting stack
 - **Pre-action queuing**: "Pre-fold" and "Pre-check" / "Pre-call" buttons while bots are acting. A queued call is for the price shown when you queued it (the chip reads `CALL $X`): if a raise changes the price before your turn, the queue is dropped and you decide. A queued check is dropped as soon as there is something to call. A queued fold always goes through. Cancel anytime before your turn.
-- **Hotkeys on your turn**: `F` fold, `C` check or call, `R` raise to the amount on the raise button (applied as a call when a short all-in has closed your raise). At any time at the table: `A` switches auto-deal, `P` pauses or resumes, and `D` deals the next hand once one is over. Keys pressed with Cmd, Ctrl or Alt held are left to the browser. They are bound only while the game page is the active route.
+- **Hotkeys on your turn**: `F` fold, `C` check or call, `R` raise to the amount on the raise button (applied as a call when a short all-in has closed your raise). At any time at the table: `A` switches auto-deal, `P` pauses or resumes, and `D` deals the next hand once one is over. Keys pressed with Cmd, Ctrl or Alt held are left to the browser, and no table key works while a bot profile is open over the table. They are bound only while the game page is the active route.
 
 ### Bot Configurator
 
@@ -330,7 +331,7 @@ The setup screen shows your full table roster with inline controls. Each bot can
 - **New Session** (Session tab) at a running table starts the new session from the stack in front of you, not from the original buy-in
 - **Hand result panel**: the profit shown after a hand is the change in your stack over that hand
 - **Busted bots** are marked eliminated and do not rebuy. Their seats leave the rotation: no cards, no blind, no button, no refilled stack, and the position labels are laid out for the number of players still in (two left is heads-up, D/SB and BB). When every bot is busted the table shows "You busted the whole table." with a **New Table** button; in career mode the only way on is **Leave table**
-- **Auto-deal** (top bar, key `A`, saved in `holdem-auto-deal`): the next hand is dealt 3 seconds after one ends (`session.autoDealDelayMs`). It waits while the game is paused, and does nothing when you are busted or the table is cleared
+- **Auto-deal** (top bar, key `A`, saved in `holdem-auto-deal`): the next hand is dealt 3 seconds after one ends (`session.autoDealDelayMs`). It waits while the game is paused or a bot profile is open, and does nothing when you are busted or the table is cleared
 - **Auto-save**: the session is written to localStorage when it starts, after every hand, and on tab close
 - **Speed after fold**: bot thinking delays drop from 0.8-2.0s to 0.15-0.35s once you have folded
 - **Stats navigation preserves game state**: the game page is kept alive, so you can open Stats mid-hand and come back to the same table. Bots pause while you are away.
@@ -1095,7 +1096,7 @@ Bot behavior is checked at several levels:
 | Runtime for build/tests | Node 22 (`.nvmrc` pins 22.22.2; CI uses Node 22) |
 | Web deploy | Netlify (static SPA, `netlify.toml`) |
 | Analytics | Plausible (cookieless page views only) |
-| Testing | Vitest (1,410 tests across 65 files) |
+| Testing | Vitest (1,435 tests across 66 files) |
 | CI | GitHub Actions: `yarn test` on pull requests and pushes to `main` |
 
 ## Bot Simulation Script
@@ -1206,7 +1207,7 @@ yarn dev
 # Dev server only: http://localhost:3000/?quickstart skips the setup screen
 # and sits down at the default table (for screenshot tools that cannot click)
 
-# Run tests (65 files, 1,410 tests; includes both probe gates)
+# Run tests (66 files, 1,435 tests; includes both probe gates)
 yarn test
 
 # Type-check
@@ -1296,6 +1297,7 @@ metaincognita-holdem/
 │       ├── pokerStarsParser.ts    # Parser for the app's export and genuine PokerStars cash hands (for replay)
 │       ├── ranges.ts              # Ranked 169 hands, combo-weighted percentile, range charts and their generated descriptions
 │       ├── rng.ts                 # Seedable RNG (mulberry32) for tests, simulators and probes
+│       ├── seatNames.ts           # One distinct, log-safe name per seat
 │       ├── seats.ts               # Position assignment (full table and with busted seats) + polar coordinate layout
 │       ├── shuffle.ts             # Generic Fisher-Yates shuffle with injectable RNG
 │       ├── sidePots.ts            # Side pot construction (every chip invested is paid out) and pot awards
@@ -1311,7 +1313,7 @@ metaincognita-holdem/
 │   ├── composite-probe.ts         # Solid baseline + one deviation — isolates a single leak's EV
 │   ├── exploit-probe.ts           # Adversarial hero strategies vs pros — reports EV in bb/100
 │   └── simulate.ts                # Headless bot-vs-bot simulation with stats
-├── tests/                         # 65 Vitest files (1,410 tests) + vitest.setup.ts
+├── tests/                         # 66 Vitest files (1,435 tests) + vitest.setup.ts
 ├── holdem.config.ts               # Game parameters: stakes, personas, strategy constants, career, nemesis, tilt
 ├── nuxt.config.ts                 # Nuxt 4 config — head meta, Plausible snippet, icon client-bundle
 ├── netlify.toml                   # Static deploy config — SPA redirect + security headers
@@ -1353,7 +1355,7 @@ All data lives in the browser. There is no backend, no database, no serverless f
 
 ## Test Suites
 
-Run all tests: `yarn test` (1,410 tests in 65 files). `tests/composite-probe.test.ts` accounts for 19 of them; without it the suite is 1,391 tests in 64 files.
+Run all tests: `yarn test` (1,435 tests in 66 files). `tests/composite-probe.test.ts` accounts for 19 of them; without it the suite is 1,416 tests in 65 files.
 
 ### Phase 1 -- Seats (`phase1-seats.test.ts`)
 - Position labels correct for all table sizes: heads-up (2) through full ring (8)
@@ -1451,6 +1453,9 @@ Raise sizes for every spot (open, limpers, 3-bet in and out of position, postflo
 ### Table Panel (`table-panel.test.ts`)
 The hand log never shows the deal block (which lists every seat's hole cards), and chip amounts format in dollars or big blinds.
 
+### Round 10 audit (`round10-audit.test.ts`)
+One group per fixed finding of [Round 10](#audit-log): a spot's equity and advice are the same on every look; a key pressed in a dialog is not a table hotkey; no raise when nobody can answer it; the plays against a caller are for heads-up pots; a shown hand that only plays the board is not a made hand; seat names are distinct and log-safe; tampered stored records do not throw; a face-down card has no face in the page; the page declares a language, a main landmark and a heading.
+
 ### Phase 5 -- Session Management (`phase5-session.test.ts`)
 - Timeout, bust-out, re-buy, session recording, data deletion
 
@@ -1534,7 +1539,7 @@ Every file under `tests/` not described above, with its test count:
 
 ## Security
 
-The codebase has been through nine logged rounds of red/blue team audits, covering security and, in later rounds, bot fairness and exploitability. This section is the running audit log: the most recent round is expanded, older rounds are collapsed below it. Each round documents findings, remediations, and accepted risks.
+The codebase has been through ten logged rounds of red/blue team audits, covering security and, in later rounds, bot fairness and exploitability. This section is the running audit log: the most recent round is expanded, older rounds are collapsed below it. Each round documents findings, remediations, and accepted risks.
 
 ### Architecture & Threat Model
 
@@ -1550,7 +1555,31 @@ There is no server-side code anywhere — no database, no serverless functions, 
 
 ### Audit Log
 
-#### Round 9 — Whole-app review: chip integrity, overbet defense, coaching and stats accuracy (November 2026) — current
+#### Round 10 — Coach, opponent reads and the rebuilt table page (December 2026) — current
+
+Scope: everything added in the coach and table-page work (`coach.ts`, `opponentRead.ts`, `observedStats.ts`, `useTableCoach.ts`, the side-panel cards, the bet controls, pause, auto-deal, the $ / BB switch, the seats and the felt), plus a re-check of information hygiene, stored data, accessibility and dependencies. Red listed suspected defects from reading the code, then ran each one; only the ones that reproduced are logged. Blue fixed them and pinned each fix in `tests/round10-audit.test.ts`. Findings 3 (the engine half), 8 and 9 predate this work and were found on the way. Bot decision code was not touched, so the probe figures in Round 9 still describe the bots.
+
+| # | Severity | Finding | Status |
+|---|----------|---------|--------|
+| 1 | Medium | **The coach's advice changed between looks at the same spot** — the win chance is a 1,000-runout simulation and the panel re-ran it, unseeded, every time the pot changed. Over 60 runs of one flop spot the equity ranged over 6 to 9 points, and the advice flipped between RAISE and CALL in 5 of 60 looks (top pair, weak kicker, facing half the pot) and 15 of 60 (flush draw facing a pot-size bet). The After-mode review graded the hero against whichever answer was showing. | **Fixed** — the simulation is seeded from the hero's cards, the board and the number of opponents (`spotSeed`), so a spot has one equity and one piece of advice for as long as it lasts. It is still a sample; the number is good to a point or two. |
+| 2 | Medium | **A key pressed in a dialog played the hand underneath** — the new opponent card links to a bot's profile, and with that dialog open `F` folded the hero's hand behind it (reproduced in a browser). Auto-deal would also deal the next hand under an open dialog and start the hero's clock. | **Fixed** — table keys do nothing while the bot profile is open, and auto-deal waits for it to close. |
+| 3 | Low | **A raise was offered, and advised, when nobody could answer it** — with every opponent all-in the controls showed a raise button and the coach could say "raise to $150"; the engine took the raise and handed the extra chips straight back. With a stack no bigger than the bet, `R` sent a raise the engine logged as `goes ALL-IN $30` against a $50 bet: a call for less, recorded as a hero raise and as a bet-size tell. | **Fixed** — `heroCanRaise` is false when the betting is closed to the hero, when the hero cannot cover the call, or when no other player has chips left; the button, the `R` key and the coach all read it, and `R` calls instead. |
+| 4 | Low | **Plays against "a player who calls a lot" fired in multiway pots** — betting one pair thin, dropping the semi-bluff and sizing up were decided on a single opponent's read whoever else was in the hand, and the explanation named that one player. | **Fixed** — they apply only when that player is the hero's one opponent left (`opponentsInHand`). |
+| 5 | Low | **A shown hand that only played the board was read as a made hand** — 3-2 betting the river on K-K-7-4-9 was noted "Bet the river with Pair of Ks" instead of a bluff, and on K-K-7-7-9 as a value bet with two pair. | **Fixed** — a hand no better than the five board cards is "only the board": a bet with it is a bluff and a call with it is a light call. |
+| 6 | Low | **A hero who took a bot's name wrote that bot's stats** — the action log identifies a player by name, so ten hands of the hero raising and a same-named bot folding gave the bot a VPIP and PFR of 100%. The name field also had no length limit, and a name beginning `---` or with a space would be parsed as a street marker or a deal line. | **Fixed** — at the start of a table the hero's name is cleaned (control characters and line breaks removed, leading punctuation stripped, 20 characters) and every seat gets a distinct name: a hero who matches a bot becomes "Name (you)", a repeated bot name is numbered (`utils/seatNames.ts`). |
+| 7 | Low | **A tampered hand record broke the side panel** — the stats are rebuilt from `holdem-session-stats` in localStorage; an action that was not a string, or a board that was not one, threw inside `computeObservedStats` or `handLogView`. | **Fixed** — both skip anything that is not a log line; cards and board are checked before parsing. Names such as `__proto__` are held in a `Map` and pollute nothing. |
+| 8 | Low | **Face-down cards carried their rank and suit as hidden text** — the 3D flip kept every card's face in the page, so a screen reader, or anything else that reads the DOM, read out each opponent's cards. Found when the contrast audit reported text on the card backs. | **Fixed** — a card's face is rendered only while it is face up. This is about what the page announces unprompted; clicking a card to peek is still free and ungated by design. |
+| 9 | Low | **Accessibility** — the page declared no language, had no `main` landmark and the table had no heading; the contrast audit found 30 WCAG AA failures on the table page (small grey labels, avatar initials, the Before pill, tier and blind badges). | **Fixed** — `lang="en"`, a `<main>`, an `<h1>` for the table title, and the colours darkened or lightened to pass. axe-core at AA plus best practices and the pixel-level contrast audit now report only the Nuxt devtools badge, which exists on the dev server alone. |
+| 10 | Info | **Opponent stats were rebuilt on every action** — 24 ms per 2,000 recorded hands, on each bet and fold. | **Fixed** — rebuilt when a hand is recorded. |
+| 11 | Info | **Re-verified clean** — no `v-html`, `innerHTML` or `eval` in `app/`; no new network request; the four new localStorage keys are read against a whitelist (`holdem-coach-mode`, `holdem-chip-unit`, `holdem-auto-deal`) or type-checked per entry (`holdem-panel-v1`); the dev-only `/?quickstart` shortcut is absent from the production bundle (searched after `yarn generate`); the hand-log card drops the deal block, which lists every seat's hole cards; shown hands come only from showdowns the table itself displayed; the coach's read of a player is built from recorded hands and never from persona settings. | **Verified** |
+| 12 | Low | **`yarn audit` reports 229 advisories (7 critical, 99 high)** — all reached through `nuxt` and `@nuxt/ui`; the critical ones are in `cross-spawn`, `simple-git` and `shell-quote`, command-line helpers used while building. The deployed site is static files and runs none of them. | **Open** — not upgraded in this round; a toolchain upgrade needs its own pass through the suite and the probes. |
+
+Not changed, by design: the session count of decisions that matched the coach includes hands played with the "Play it" button; a bot whose sliders are moved mid-session is renamed and starts a new read; the firmness bar is a sensitivity check and says so.
+
+New suite: `round10-audit` (25 tests). Suite: 62 → 66 files, 1,357 → 1,435 tests (the other three files, `coach`, `opponent-read` and `table-panel`, came with the feature work).
+
+<details>
+<summary><strong>Round 9 — Whole-app review: chip integrity, overbet defense, coaching and stats accuracy (November 2026)</strong></summary>
 
 Scope: the whole-app review of 2026-11-11, in which every defect was reproduced by running the code before it was logged. Findings 1–5 are engine defects that moved chips wrongly on the live table; 6–16 are bot leaks, wiring faults and the probe gates; 17–26 are places where the coaching panel, the stats page, the controls or the console told the player something untrue or showed too much. All are Fixed; the caveats that remain on the export are under [Known Issues](#known-issues).
 
@@ -1584,6 +1613,8 @@ Scope: the whole-app review of 2026-11-11, in which every defect was reproduced 
 | 26 | Low | **`creativeFreq` changed nothing** — every persona carried it, tilt raised it and the configurator had a slider for it, but no branch of `decideBotAction` read it. The unused `session.autoSaveIntervalMs` was in the same state. | **Fixed** — `strategy.creative`: a bot checks trips or better on a non-wet flop or turn at `creativeFreq × 1.5`, and opens a suited hand up to 10 points outside its range at `creativeFreq × 2.0`. The gates pass after it. On 96 seeds, switching both plays off moves `river-33` from +9.3 ± 1.2 to +6.4 ± 1.2 and leaves `river-66` where it was; they were kept. `autoSaveIntervalMs` is deleted. Pinned by `tests/bot-leak-fixes.test.ts`. |
 
 New suites: `engine-chip-integrity`, `bot-leak-fixes`, `coach-advice`, `outs-labels`, `range-chart`, `hero-input`, `stats-data`, `pokerstars-format`, `dev-hand-log`. Suite: 53 → 62 files, 1,132 → 1,357 tests.
+
+</details>
 
 <details>
 <summary><strong>Round 8 — Exploitable bot leaks: river, turn, short-stack and blind defense (September 2026)</strong></summary>

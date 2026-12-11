@@ -14,6 +14,7 @@ const STREET = /^--- (PREFLOP|FLOP|TURN|RIVER)(?::\s*(.*?))? ---$/
 export function handLogView(log: readonly string[]): HandLogEntry[] {
   const out: HandLogEntry[] = []
   for (const line of log) {
+    if (typeof line !== 'string') continue // a stored log is untrusted
     if (/^\s/.test(line)) continue // deal block: "  Name (POS): cards"
     const m = line.match(STREET)
     if (m) {

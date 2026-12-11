@@ -71,7 +71,7 @@ function play() {
             role="radio"
             :aria-checked="mode === m.id"
             class="px-2 py-0.5 rounded-full text-[0.6rem] font-semibold uppercase tracking-wider transition-colors"
-            :class="mode === m.id ? 'bg-emerald-600 text-white' : 'text-gray-400 hover:text-gray-200'"
+            :class="mode === m.id ? 'bg-emerald-800 text-white' : 'text-gray-400 hover:text-gray-200'"
             @click="emit('update:mode', m.id)"
           >
             {{ m.label }}
@@ -81,7 +81,7 @@ function play() {
     </template>
 
     <!-- Off -->
-    <p v-if="mode === 'off'" class="text-xs text-gray-500">The coach is off. You are on your own.</p>
+    <p v-if="mode === 'off'" class="text-xs text-gray-400">The coach is off. You are on your own.</p>
 
     <!-- Before: the advice itself -->
     <template v-else-if="mode === 'before'">
@@ -110,19 +110,19 @@ function play() {
           Play it: {{ headline }}
         </button>
       </template>
-      <p v-else class="text-xs text-gray-500">Advice appears when you are dealt in.</p>
+      <p v-else class="text-xs text-gray-400">Advice appears when you are dealt in.</p>
     </template>
 
     <!-- After: reviews of the decisions already made this hand -->
     <template v-else>
       <p v-if="heroTurn" class="text-xs text-gray-300">Your decision. The coach will say what it would have done once you act.</p>
-      <p v-else-if="reviews.length === 0" class="text-xs text-gray-500">Nothing to review yet this hand.</p>
+      <p v-else-if="reviews.length === 0" class="text-xs text-gray-400">Nothing to review yet this hand.</p>
       <ul v-if="reviews.length > 0" class="space-y-2.5" :class="heroTurn ? 'mt-3' : ''">
         <li v-for="(r, i) in [...reviews].reverse()" :key="reviews.length - i" class="text-[0.8rem] leading-relaxed">
           <div class="flex items-center gap-1.5">
             <UIcon :name="GRADE[r.grade].icon" class="w-3.5 h-3.5 shrink-0" :class="GRADE[r.grade].cls" />
             <span class="font-semibold text-gray-100">{{ r.played }}</span>
-            <span class="text-[0.6rem] uppercase tracking-wider text-gray-500">{{ r.street }}</span>
+            <span class="text-[0.6rem] uppercase tracking-wider text-gray-400">{{ r.street }}</span>
           </div>
           <div :class="GRADE[r.grade].cls">{{ r.text }}</div>
           <div v-if="r.grade !== 'match'" class="text-gray-400">{{ r.reasoning }}</div>
@@ -130,7 +130,7 @@ function play() {
       </ul>
     </template>
 
-    <div v-if="mode !== 'off' && graded > 0" class="mt-3 border-t border-gray-700/40 pt-2 text-[0.7rem] text-gray-500">
+    <div v-if="mode !== 'off' && graded > 0" class="mt-3 border-t border-gray-700/40 pt-2 text-[0.7rem] text-gray-400">
       This session: matched the coach on {{ tally.match }} of {{ graded }} decisions<template v-if="tally.close">, {{ tally.close }} close</template>.
     </div>
   </PanelCard>

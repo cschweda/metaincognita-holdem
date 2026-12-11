@@ -141,7 +141,7 @@ const cardWidth = computed(() => (props.isHero ? 'w-[clamp(3.25rem,9.2cqw,6rem)]
           <span class="font-semibold text-xs sm:text-sm leading-tight truncate max-w-20 sm:max-w-24">{{ name }}</span>
           <button
             v-if="!isHero"
-            class="text-gray-500 hover:text-gray-200 transition-colors opacity-0 group-hover:opacity-100 focus:opacity-100"
+            class="text-gray-400 hover:text-gray-200 transition-colors opacity-0 group-hover:opacity-100 focus:opacity-100"
             :aria-label="`${name}: profile and settings`"
             @click.stop="emit('settings')"
           >

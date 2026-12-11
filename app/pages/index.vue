@@ -32,6 +32,7 @@ import { shuffle } from '~/utils/shuffle'
 import { isPro as isProBot } from '~/utils/botDescriptions'
 import { useTableCoach } from '~/composables/useTableCoach'
 import { CHIP_FORMAT_KEY, formatChips, type ChipUnit } from '~/utils/chipFormat'
+import { cleanHeroName, uniqueSeatNames } from '~/utils/seatNames'
 import type { CoachAction } from '~/utils/coach'
 
 const phase = ref<'setup' | 'table' | 'timeout' | 'busted'>('setup')
@@ -407,7 +408,7 @@ const autoDeal = ref(loadSetting('holdem-auto-deal') === 'on')
 watch(autoDeal, v => saveSetting('holdem-auto-deal', v ? 'on' : 'off'))
 let autoDealTimer: ReturnType<typeof setTimeout> | null = null
 const canDealNext = () =>
-  phase.value === 'table' && gs.street.value === 'showdown' && !gs.heroBusted.value && !tableCleared.value
+  phase.value === 'table' && gs.street.value === 'showdown' && !gs.heroBusted.value && !tableCleared.value && !botModalOpen.value
 function scheduleAutoDeal() {
   if (autoDealTimer) clearTimeout(autoDealTimer)
   autoDealTimer = null
@@ -417,8 +418,8 @@ function scheduleAutoDeal() {
   }, config.session.autoDealDelayMs)
 }
 // Re-armed when a hand ends, when the switch flips, and when a pause (the
-// button, or leaving the page) lifts.
-watch([() => gs.street.value, autoDeal, () => engine.paused.value, phase], scheduleAutoDeal)
+// button, or leaving the page) lifts or a dialog closes.
+watch([() => gs.street.value, autoDeal, () => engine.paused.value, phase, botModalOpen], scheduleAutoDeal)
 
 // ─── Session milestones (derived from hand records) ──────────────
 const sessionMilestones = computed(() => {
@@ -461,6 +462,9 @@ const sessionMilestones = computed(() => {
 function onGameKeydown(e: KeyboardEvent) {
   if (phase.value !== 'table') return
   if (e.target instanceof HTMLInputElement || e.target instanceof HTMLTextAreaElement) return
+  // A dialog is open over the table: its keys are its own. (F pressed while
+  // reading a bot's profile used to fold the hand underneath.)
+  if (botModalOpen.value) return
 
   // Table keys that are not hero actions: A auto-deal, P pause, D deal the next hand.
   if (!e.metaKey && !e.ctrlKey && !e.altKey) {
@@ -504,7 +508,16 @@ onUnmounted(() => window.removeEventListener('keydown', onGameKeydown))
 function handleStart(gameSettings: GameSettings) {
   engine.cleanup() // invalidate any pending timers/loops from a prior game
   engine.resetTableReads() // a new table is a new read
-  settings.value = gameSettings
+  // One distinct, log-safe name per seat (utils/seatNames.ts)
+  const seatNames = uniqueSeatNames(
+    cleanHeroName(gameSettings.heroName, config.betting.defaultHeroName),
+    gameSettings.botConfigs.map(b => b.name),
+  )
+  settings.value = {
+    ...gameSettings,
+    heroName: seatNames.hero,
+    botConfigs: gameSettings.botConfigs.map((b, i) => (b.name === seatNames.bots[i] ? b : { ...b, name: seatNames.bots[i]! })),
+  }
   gs.dealerSeat.value = Math.floor(Math.random() * gameSettings.playerCount)
   phase.value = 'table'
   initSession(gameSettings.stakeLevel, gameSettings.playerCount, startingStack.value)
@@ -970,7 +983,7 @@ watch(() => gs.waitingForHero.value, (isHeroTurn) => {
             </UButton>
           </NuxtLink>
         </div>
-        <p class="text-xs text-gray-600">
+        <p class="text-xs text-gray-400">
           Re-buy starts a new session — your bust-out is recorded separately.
         </p>
       </div>
@@ -1003,9 +1016,9 @@ watch(() => gs.waitingForHero.value, (isHeroTurn) => {
         </UTooltip>
 
         <div class="flex flex-wrap items-baseline gap-x-3 gap-y-1 pl-1 text-sm">
-          <span class="font-semibold text-white">
+          <h1 class="font-semibold text-white">
             {{ settings?.playerCount === 6 ? '6-Max ' : settings?.playerCount === 2 ? 'Heads-up ' : '' }}NL Hold'em ${{ stake?.sb }}/${{ stake?.bb }}
-          </span>
+          </h1>
           <span class="text-gray-400 font-mono text-xs">Hand #{{ session.handsPlayed + (gs.dealt.value ? 1 : 0) }}</span>
           <span class="text-xs px-2 py-0.5 rounded bg-gray-800 text-gray-300 uppercase tracking-wide">
             {{ gs.street.value }}
@@ -1213,9 +1226,9 @@ watch(() => gs.waitingForHero.value, (isHeroTurn) => {
                   v-for="(factor, fi) in gs.botThinkingInsight.value.factors"
                   :key="fi"
                   class="text-[0.65rem] font-mono leading-tight"
-                  :class="fi === 0 ? 'text-gray-300' : 'text-gray-500'"
+                  :class="fi === 0 ? 'text-gray-300' : 'text-gray-400'"
                 >
-                  <span class="text-gray-600 mr-1">{{ fi === 0 ? '>' : ' ' }}</span>{{ factor }}
+                  <span class="text-gray-400 mr-1">{{ fi === 0 ? '>' : ' ' }}</span>{{ factor }}
                 </div>
               </div>
             </div>
@@ -1232,7 +1245,7 @@ watch(() => gs.waitingForHero.value, (isHeroTurn) => {
                 'text-blue-400': queuedAction === 'call',
               }">{{ queuedAction }}{{ queuedAction === 'call' ? ` ${formatPot(queuedCallPrice)}` : '' }}</span>
               <button
-                class="text-xs text-gray-500 hover:text-white underline underline-offset-2 transition-colors"
+                class="text-xs text-gray-400 hover:text-white underline underline-offset-2 transition-colors"
                 @click="queuedAction = null"
               >
                 cancel
@@ -1282,7 +1295,7 @@ watch(() => gs.waitingForHero.value, (isHeroTurn) => {
 
             <p
               v-else-if="gs.dealt.value && gs.street.value !== 'showdown' && gs.hero.value?.folded"
-              class="self-center text-sm text-gray-500"
+              class="self-center text-sm text-gray-400"
             >
               You folded. The hand plays out<template v-if="autoDeal">, then the next one is dealt</template>.
             </p>
@@ -1332,7 +1345,7 @@ watch(() => gs.waitingForHero.value, (isHeroTurn) => {
               Deal Next Hand
               <kbd class="hidden sm:inline rounded bg-black/25 px-1.5 py-0.5 text-[0.65rem] font-semibold">D</kbd>
             </UButton>
-            <span v-if="autoDeal && !gs.heroBusted.value && !tableCleared" class="text-xs text-gray-500">
+            <span v-if="autoDeal && !gs.heroBusted.value && !tableCleared" class="text-xs text-gray-400">
               {{ engine.paused.value ? 'Auto-deal waits while paused' : 'Dealing the next hand shortly…' }}
             </span>
             <UButton
@@ -1400,7 +1413,7 @@ watch(() => gs.waitingForHero.value, (isHeroTurn) => {
       />
 
       <!-- Footer -->
-      <div class="flex items-center justify-center gap-4 py-4 mt-4 border-t border-gray-800/40 text-xs text-gray-600">
+      <div class="flex items-center justify-center gap-4 py-4 mt-4 border-t border-gray-800/40 text-xs text-gray-400">
         <NuxtLink to="/bots" class="hover:text-gray-400 transition-colors">Bots</NuxtLink>
         <span>&middot;</span>
         <NuxtLink to="/analysis" class="hover:text-gray-400 transition-colors">Bot Analysis</NuxtLink>

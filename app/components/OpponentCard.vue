@@ -87,7 +87,7 @@ const cells = computed(() => {
         <div class="mt-3 flex items-baseline justify-between gap-2">
           <div class="min-w-0 text-base leading-tight">
             <span class="font-bold text-white">{{ current.name }}</span>
-            <span class="text-gray-500"> · </span>
+            <span class="text-gray-400"> · </span>
             <span class="font-semibold" :class="TONE[current.read.tone]">{{ current.read.label }}</span>
           </div>
           <span class="shrink-0 rounded bg-gray-800 px-1.5 py-0.5 text-[0.6rem] uppercase tracking-wider text-gray-400">{{ focusLabel }}</span>
@@ -95,7 +95,7 @@ const cells = computed(() => {
         <p class="mt-1.5 text-[0.8rem] leading-relaxed text-gray-200">{{ current.read.summary }}</p>
         <p class="mt-1 text-[0.8rem] leading-relaxed text-amber-300">{{ current.read.exploit }}</p>
 
-        <div class="mt-2 flex items-center gap-2 text-[0.7rem] text-gray-500">
+        <div class="mt-2 flex items-center gap-2 text-[0.7rem] text-gray-400">
           <span class="flex gap-0.5" aria-hidden="true">
             <span
               v-for="i in 3"
@@ -116,14 +116,14 @@ const cells = computed(() => {
         <div v-if="current.stats.handsPlayed > 0" class="mt-3 grid grid-cols-3 gap-1.5">
           <UTooltip v-for="c in cells" :key="c.label" :text="`${c.tip} Seen ${c.n} time${c.n === 1 ? '' : 's'}.`">
             <div class="cursor-help rounded-md bg-gray-800/60 px-2 py-1.5">
-              <div class="truncate text-[0.6rem] text-gray-500">{{ c.label }}</div>
-              <div class="font-mono text-sm tabular-nums" :class="c.value === '—' ? 'text-gray-600' : 'text-white'">{{ c.value }}</div>
+              <div class="truncate text-[0.6rem] text-gray-400">{{ c.label }}</div>
+              <div class="font-mono text-sm tabular-nums" :class="c.value === '—' ? 'text-gray-400' : 'text-white'">{{ c.value }}</div>
             </div>
           </UTooltip>
         </div>
 
         <div v-if="current.stats.shown.length > 0" class="mt-3 border-t border-gray-700/40 pt-2.5">
-          <div class="mb-1 text-[0.6rem] uppercase tracking-wider text-gray-500">Seen at showdown</div>
+          <div class="mb-1 text-[0.6rem] uppercase tracking-wider text-gray-400">Seen at showdown</div>
           <ul class="space-y-1 text-[0.78rem] text-gray-300">
             <li v-for="(h, i) in current.stats.shown" :key="i" class="flex justify-between gap-2">
               <span>{{ h.note }}</span>
@@ -136,8 +136,8 @@ const cells = computed(() => {
           What {{ current.name.split(' ')[0] }} knows about you
         </button>
       </template>
-      <p v-else class="mt-3 text-xs text-gray-500">Nobody to read right now. Pick a player above to see what they have shown so far.</p>
+      <p v-else class="mt-3 text-xs text-gray-400">Nobody to read right now. Pick a player above to see what they have shown so far.</p>
     </template>
-    <p v-else class="text-xs text-gray-500">No opponents at the table.</p>
+    <p v-else class="text-xs text-gray-400">No opponents at the table.</p>
   </PanelCard>
 </template>

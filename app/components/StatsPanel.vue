@@ -204,11 +204,11 @@ const spr = computed(() => {
 const tierColor = computed(() => {
   if (!analysis.value) return 'bg-gray-700'
   switch (analysis.value.preflopTier) {
-    case 'premium': return 'bg-green-600'
-    case 'strong': return 'bg-blue-600'
-    case 'playable': return 'bg-yellow-600'
-    case 'marginal': return 'bg-orange-600'
-    case 'trash': return 'bg-red-600'
+    case 'premium': return 'bg-green-700'
+    case 'strong': return 'bg-blue-700'
+    case 'playable': return 'bg-yellow-700'
+    case 'marginal': return 'bg-orange-700'
+    case 'trash': return 'bg-red-700'
   }
 })
 
@@ -344,7 +344,7 @@ function isInRange(hands: string[]): boolean {
             <div v-if="analysis?.madeHand && !heroFolded" class="bg-gray-800/40 rounded-lg p-3">
               <div class="text-xs text-gray-400 mb-1">Your hand</div>
               <div class="text-sm font-semibold text-white">{{ analysis.handDescription }}</div>
-              <div class="text-xs text-gray-500">{{ HAND_RANK_NAMES[analysis.madeHand.rank] }}</div>
+              <div class="text-xs text-gray-400">{{ HAND_RANK_NAMES[analysis.madeHand.rank] }}</div>
             </div>
       </div>
     </PanelCard>
@@ -372,13 +372,13 @@ function isInRange(hands: string[]): boolean {
             {{ analysis.preflopTierLabel }}
           </span>
           <UTooltip text="Classic Chen formula — raw preflop hand strength (0-20). Based on pairs, suited cards, connectedness, and high cards. Does not account for position or playstyle.">
-            <span class="text-gray-500 text-xs border-b border-dotted border-gray-600 cursor-help">Chen: {{ analysis.chenScore }}</span>
+            <span class="text-gray-400 text-xs border-b border-dotted border-gray-600 cursor-help">Chen: {{ analysis.chenScore }}</span>
           </UTooltip>
           <UTooltip text="Chen+ — position- and style-adjusted hand strength. Adds bonuses for late position (BTN/CO), suited connectors for loose players, and big cards for tight-aggressive players. This is what bots use for decisions.">
             <span class="text-gray-300 text-xs font-semibold border-b border-dotted border-gray-600 cursor-help">Chen+: {{ analysis.chenMaxScore }}</span>
           </UTooltip>
           <UTooltip :text="positionTooltip">
-            <span class="text-gray-500 text-xs border-b border-dotted border-gray-600 cursor-help">Pos: {{ position }}</span>
+            <span class="text-gray-400 text-xs border-b border-dotted border-gray-600 cursor-help">Pos: {{ position }}</span>
           </UTooltip>
         </div>
       </div>
@@ -386,27 +386,27 @@ function isInRange(hands: string[]): boolean {
         <div class="mt-3 grid grid-cols-4 gap-1.5">
           <UTooltip :text="facingBetEquity ? 'Your chance of winning, discounted because a player who bets holds better than a random hand. The figure against random hands is in the breakdown below.' : 'Your chance of winning if the hand is dealt out, from 1,000 simulated runouts against random hands.'">
             <div class="cursor-help rounded-lg bg-gray-800/60 px-2 py-2">
-              <div class="text-[0.6rem] leading-tight text-gray-500">Win chance</div>
+              <div class="text-[0.6rem] leading-tight text-gray-400">Win chance</div>
               <div class="mt-1 font-mono text-base font-bold tabular-nums" :class="equityColor">{{ Math.round(facingBetEquity ? analysis.equityVsRange : analysis.equity) }}%</div>
             </div>
           </UTooltip>
           <UTooltip text="The share of the final pot your call makes up. Calling pays when your win chance is higher than this.">
             <div class="cursor-help rounded-lg bg-gray-800/60 px-2 py-2">
-              <div class="text-[0.6rem] leading-tight text-gray-500">Pot odds</div>
-              <div class="mt-1 font-mono text-base font-bold tabular-nums" :class="potOdds ? (potOddsVerdict?.pass ? 'text-green-400' : 'text-red-400') : 'text-gray-600'">
+              <div class="text-[0.6rem] leading-tight text-gray-400">Pot odds</div>
+              <div class="mt-1 font-mono text-base font-bold tabular-nums" :class="potOdds ? (potOddsVerdict?.pass ? 'text-green-400' : 'text-red-400') : 'text-gray-400'">
                 {{ potOdds ? `${Math.round(parseFloat(potOdds.percentage))}%` : '—' }}
               </div>
             </div>
           </UTooltip>
           <UTooltip text="Cards still in the deck that improve your hand. Only draws one of your own cards takes part in.">
             <div class="cursor-help rounded-lg bg-gray-800/60 px-2 py-2">
-              <div class="text-[0.6rem] leading-tight text-gray-500">Outs</div>
-              <div class="mt-1 font-mono text-base font-bold tabular-nums" :class="hasOuts ? 'text-white' : 'text-gray-600'">{{ hasOuts ? analysis.totalOuts : '—' }}</div>
+              <div class="text-[0.6rem] leading-tight text-gray-400">Outs</div>
+              <div class="mt-1 font-mono text-base font-bold tabular-nums" :class="hasOuts ? 'text-white' : 'text-gray-400'">{{ hasOuts ? analysis.totalOuts : '—' }}</div>
             </div>
           </UTooltip>
           <UTooltip text="Your stack divided by the pot. Under 4 you are close to committed; over 10, be careful putting it all in with one pair.">
             <div class="cursor-help rounded-lg bg-gray-800/60 px-2 py-2">
-              <div class="text-[0.6rem] leading-tight text-gray-500">Stack / pot</div>
+              <div class="text-[0.6rem] leading-tight text-gray-400">Stack / pot</div>
               <div class="mt-1 font-mono text-base font-bold tabular-nums text-white">{{ heroChips && pot ? Math.round(parseFloat(spr)) : '—' }}</div>
             </div>
           </UTooltip>
@@ -426,7 +426,7 @@ function isInRange(hands: string[]): boolean {
           <div v-if="street !== 'preflop'" class="border-t border-gray-700/50 pt-3">
             <div class="text-xs text-gray-400">Current Hand</div>
             <div class="text-base font-semibold text-white mt-0.5">{{ analysis.handDescription }}</div>
-            <div v-if="analysis.madeHand" class="text-xs text-gray-500 mt-0.5">
+            <div v-if="analysis.madeHand" class="text-xs text-gray-400 mt-0.5">
               {{ HAND_RANK_NAMES[analysis.madeHand.rank] }}
             </div>
           </div>
@@ -473,7 +473,7 @@ function isInRange(hands: string[]): boolean {
                   </div>
                   <span
                     class="w-12 text-right font-mono"
-                    :class="hp.current ? 'text-green-400' : hp.probability >= 20 ? 'text-blue-400' : hp.probability >= 5 ? 'text-yellow-400' : 'text-gray-600'"
+                    :class="hp.current ? 'text-green-400' : hp.probability >= 20 ? 'text-blue-400' : hp.probability >= 5 ? 'text-yellow-400' : 'text-gray-400'"
                   >
                     {{ hp.current && hp.probability === 100 ? '✓' : `${hp.probability}%` }}
                   </span>
@@ -489,13 +489,13 @@ function isInRange(hands: string[]): boolean {
             </UTooltip>
             <div class="grid grid-cols-2 gap-2 text-xs">
               <div class="bg-gray-800/50 rounded px-2 py-1.5">
-                <div class="text-gray-500 mb-0.5">{{ analysis && analysis.equityVsRange < analysis.equity ? 'Equity vs a bet' : 'Your Equity' }}</div>
+                <div class="text-gray-400 mb-0.5">{{ analysis && analysis.equityVsRange < analysis.equity ? 'Equity vs a bet' : 'Your Equity' }}</div>
                 <div class="font-mono tabular-nums text-base font-bold" :class="analysis && analysis.equityVsRange >= parseFloat(potOdds.percentage) ? 'text-green-400' : 'text-red-400'">
                   {{ analysis ? analysis.equityVsRange : '—' }}%
                 </div>
               </div>
               <div class="bg-gray-800/50 rounded px-2 py-1.5">
-                <div class="text-gray-500 mb-0.5">Need</div>
+                <div class="text-gray-400 mb-0.5">Need</div>
                 <div class="text-white font-mono tabular-nums text-base font-bold">{{ potOdds.percentage }}%</div>
               </div>
             </div>
@@ -504,22 +504,22 @@ function isInRange(hands: string[]): boolean {
                 :class="potOddsVerdict.pass ? 'text-green-400' : 'text-red-400'">
                 {{ potOddsVerdict.pass ? '✓' : '✗' }} {{ potOddsVerdict.text }}
               </span>
-              <span class="text-[0.6rem] text-gray-600 font-mono tabular-nums">{{ potOdds.call < (toCall || 0) ? `all-in $${potOdds.call} · ` : '' }}{{ potOdds.ratio }} : 1</span>
+              <span class="text-[0.6rem] text-gray-400 font-mono tabular-nums">{{ potOdds.call < (toCall || 0) ? `all-in $${potOdds.call} · ` : '' }}{{ potOdds.ratio }} : 1</span>
             </div>
           </div>
 
           <!-- Implied Odds (estimate) -->
           <div v-if="impliedOdds && !impliedOdds.directlyProfitable" class="border-t border-gray-700/50 pt-3">
             <UTooltip text="Implied odds estimate how much more you can win on future streets if you hit your draw. This accounts for expected future bets opponents will call. Implied odds can make a -EV call profitable when you have a strong draw. This is an estimate — actual results depend on opponent tendencies and board runout.">
-              <div class="text-xs text-gray-400 mb-2 border-b border-dotted border-gray-600 cursor-help inline-block">Implied Odds <span class="text-gray-600">(est.)</span></div>
+              <div class="text-xs text-gray-400 mb-2 border-b border-dotted border-gray-600 cursor-help inline-block">Implied Odds <span class="text-gray-400">(est.)</span></div>
             </UTooltip>
             <div class="grid grid-cols-2 gap-2 text-xs">
               <div class="bg-gray-800/50 rounded px-2 py-1.5">
-                <div class="text-gray-500 mb-0.5">Hit by River</div>
+                <div class="text-gray-400 mb-0.5">Hit by River</div>
                 <div class="font-mono tabular-nums text-base font-bold text-white">{{ impliedOdds.hitProb }}%</div>
               </div>
               <div class="bg-gray-800/50 rounded px-2 py-1.5">
-                <div class="text-gray-500 mb-0.5">Need (implied)</div>
+                <div class="text-gray-400 mb-0.5">Need (implied)</div>
                 <div class="font-mono tabular-nums text-base font-bold text-white">{{ impliedOdds.impliedPct }}%</div>
               </div>
             </div>
@@ -529,7 +529,7 @@ function isInRange(hands: string[]): boolean {
                 {{ impliedOdds.impliedProfitable ? '~ Draw justifies call (implied)' : '✗ Draw doesn\'t justify even with implied' }}
               </span>
             </div>
-            <div class="text-[0.55rem] text-gray-600 mt-1">
+            <div class="text-[0.55rem] text-gray-400 mt-1">
               Est. future value: ~${{ impliedOdds.futureValue }} over {{ impliedOdds.streetsLeft }} street{{ impliedOdds.streetsLeft > 1 ? 's' : '' }} · {{ impliedOdds.impliedRatio }}:1
             </div>
           </div>
@@ -557,7 +557,7 @@ function isInRange(hands: string[]): boolean {
               </UTooltip>
               <span class="text-white font-mono">{{ spr }}</span>
             </div>
-            <div class="text-[0.6rem] text-gray-500 mt-0.5">
+            <div class="text-[0.6rem] text-gray-400 mt-0.5">
               <template v-if="parseFloat(spr) < 4">Low SPR — commit with strong hands</template>
               <template v-else-if="parseFloat(spr) < 10">Medium SPR — standard play</template>
               <template v-else>High SPR — be cautious committing your stack</template>
@@ -595,15 +595,15 @@ function isInRange(hands: string[]): boolean {
                   <span class="text-gray-200 font-mono">{{ analysis.probByRiver }}%</span>
                 </div>
               </div>
-              <div class="mt-1 text-[0.65rem] text-gray-500 italic">
+              <div class="mt-1 text-[0.65rem] text-gray-400 italic">
                 Rule of {{ street === 'flop' ? '4' : '2' }}: {{ analysis.totalOuts }} × {{ street === 'flop' ? '4' : '2' }} ≈ {{ analysis.totalOuts * (street === 'flop' ? 4 : 2) }}%
               </div>
             </template>
-            <div v-else class="text-xs text-gray-500 italic">No active draws</div>
+            <div v-else class="text-xs text-gray-400 italic">No active draws</div>
           </div>
         </div>
       </template>
-      <div v-else class="py-4 text-center text-xs text-gray-500">Waiting for the deal.</div>
+      <div v-else class="py-4 text-center text-xs text-gray-400">Waiting for the deal.</div>
     </PanelCard>
 
     <OpponentCard
@@ -624,7 +624,7 @@ function isInRange(hands: string[]): boolean {
           <div class="grid grid-cols-2 gap-2">
             <div class="bg-gray-800/50 rounded-lg px-3 py-2 text-center">
               <div class="text-2xl font-bold font-mono text-white">{{ sessionStats.handsPlayed }}</div>
-              <div class="text-[0.6rem] text-gray-500 uppercase">Hands Played</div>
+              <div class="text-[0.6rem] text-gray-400 uppercase">Hands Played</div>
             </div>
             <div class="bg-gray-800/50 rounded-lg px-3 py-2 text-center">
               <div
@@ -633,7 +633,7 @@ function isInRange(hands: string[]): boolean {
               >
                 {{ sessionStats.totalProfit >= 0 ? '+' : '' }}${{ sessionStats.totalProfit }}
               </div>
-              <div class="text-[0.6rem] text-gray-500 uppercase">Profit / Loss</div>
+              <div class="text-[0.6rem] text-gray-400 uppercase">Profit / Loss</div>
             </div>
           </div>
 
@@ -676,15 +676,15 @@ function isInRange(hands: string[]): boolean {
             <div class="text-xs text-gray-400 mb-2">Bankroll</div>
             <div class="grid grid-cols-3 gap-1.5 text-xs">
               <div class="bg-gray-800/50 rounded px-2 py-1.5 text-center">
-                <div class="text-gray-500 text-[0.6rem]">Current</div>
+                <div class="text-gray-400 text-[0.6rem]">Current</div>
                 <div class="text-white font-mono font-semibold">${{ sessionStats.currentStack }}</div>
               </div>
               <div class="bg-gray-800/50 rounded px-2 py-1.5 text-center">
-                <div class="text-gray-500 text-[0.6rem]">Peak</div>
+                <div class="text-gray-400 text-[0.6rem]">Peak</div>
                 <div class="text-green-400 font-mono font-semibold">${{ sessionStats.peakStack }}</div>
               </div>
               <div class="bg-gray-800/50 rounded px-2 py-1.5 text-center">
-                <div class="text-gray-500 text-[0.6rem]">Start</div>
+                <div class="text-gray-400 text-[0.6rem]">Start</div>
                 <div class="text-gray-300 font-mono font-semibold">${{ sessionStats.startingStack }}</div>
               </div>
             </div>
@@ -705,18 +705,18 @@ function isInRange(hands: string[]): boolean {
             <div class="space-y-1">
               <div v-for="m in milestones" :key="m.label" class="flex items-center justify-between text-xs">
                 <span class="text-amber-400">{{ m.label }}</span>
-                <span class="text-gray-500 font-mono text-[0.6rem]">Hand #{{ m.hand }}</span>
+                <span class="text-gray-400 font-mono text-[0.6rem]">Hand #{{ m.hand }}</span>
               </div>
             </div>
           </div>
 
           <!-- Session info -->
           <div class="border-t border-gray-700/50 pt-3">
-            <div class="flex justify-between text-xs text-gray-500">
+            <div class="flex justify-between text-xs text-gray-400">
               <span>Hands this session</span>
               <span class="text-white font-mono">{{ sessionStats.handsPlayed }}</span>
             </div>
-            <div v-if="sessionStats.startedAt" class="flex justify-between text-xs text-gray-500 mt-1">
+            <div v-if="sessionStats.startedAt" class="flex justify-between text-xs text-gray-400 mt-1">
               <span>Session started</span>
               <span class="text-gray-400">{{ new Date(sessionStats.startedAt).toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' }) }}</span>
             </div>
@@ -746,7 +746,7 @@ function isInRange(hands: string[]): boolean {
             </button>
           </div>
         </template>
-        <div v-else class="text-center text-gray-500 text-xs py-8">
+        <div v-else class="text-center text-gray-400 text-xs py-8">
           Play a hand to start tracking...
         </div>
       </div>
@@ -769,14 +769,14 @@ function isInRange(hands: string[]): boolean {
             </div>
             <div class="flex items-center gap-2">
               <span class="text-xs font-mono text-green-400">{{ range.percentage }}%</span>
-              <span class="text-gray-500 text-xs">{{ expandedRange === i ? '▲' : '▼' }}</span>
+              <span class="text-gray-400 text-xs">{{ expandedRange === i ? '▲' : '▼' }}</span>
             </div>
           </button>
 
           <!-- Expanded hand list -->
           <div v-if="expandedRange === i" class="mt-2 bg-gray-800/50 rounded-lg p-2">
             <div class="mb-1.5">
-              <span class="text-[0.6rem] text-gray-500">{{ range.hands.length }} hand types · {{ range.combos }} of 1,326 combos</span>
+              <span class="text-[0.6rem] text-gray-400">{{ range.hands.length }} hand types · {{ range.combos }} of 1,326 combos</span>
             </div>
             <!-- Pairs -->
             <div v-if="categorizeHands(range.hands).pairs.length" class="mb-1">

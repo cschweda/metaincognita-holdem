@@ -37,7 +37,7 @@ function cardParts(cards: string) {
         >{{ c.text }}</span>
       </div>
       <template v-for="(e, i) in entries" :key="i">
-        <div v-if="e.kind === 'street'" class="mt-2 flex items-baseline gap-2 text-[0.65rem] font-semibold uppercase tracking-[0.14em] text-gray-500">
+        <div v-if="e.kind === 'street'" class="mt-2 flex items-baseline gap-2 text-[0.65rem] font-semibold uppercase tracking-[0.14em] text-gray-400">
           {{ e.text }}
           <span v-if="e.cards" class="tracking-normal">
             <span
@@ -50,7 +50,7 @@ function cardParts(cards: string) {
         </div>
         <div v-else class="text-gray-200">{{ e.text }}</div>
       </template>
-      <div v-if="entries.length === 0 && !heroCards" class="text-xs text-gray-500">Waiting for the deal.</div>
+      <div v-if="entries.length === 0 && !heroCards" class="text-xs text-gray-400">Waiting for the deal.</div>
     </div>
   </PanelCard>
 </template>

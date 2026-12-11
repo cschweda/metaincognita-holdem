@@ -22,7 +22,8 @@ const bgColor = computed(() => {
   let hash = 0
   for (const ch of props.name) hash = ((hash << 5) - hash + ch.charCodeAt(0)) | 0
   const hue = HUES[Math.abs(hash) % HUES.length]
-  return props.label ? 'hsl(152, 55%, 32%)' : `hsl(${hue}, 50%, 38%)`
+  // Dark enough for the white initials to pass WCAG AA at this size
+  return props.label ? 'hsl(152, 60%, 24%)' : `hsl(${hue}, 55%, 30%)`
 })
 
 const sizeClasses = computed(() => {

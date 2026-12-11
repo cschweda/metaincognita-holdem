@@ -77,10 +77,18 @@ export function lineActor(line: string, names: readonly string[]): string | unde
 
 /** A hand reached showdown when the board ran out and two or more players were still in. */
 export function wentToShowdown(hand: { board?: string | null; players?: readonly { folded: boolean }[] | null }): boolean {
-  if (!hand.board || !Array.isArray(hand.players)) return false
+  if (typeof hand.board !== 'string' || !hand.board || !Array.isArray(hand.players)) return false
   const boardCards = hand.board.split(' ').filter(Boolean).length
   const unfolded = hand.players.filter(p => p && !p.folded).length
   return boardCards === 5 && unfolded >= 2
+}
+
+function compareScores(a: readonly number[], b: readonly number[]): number {
+  for (let i = 0; i < Math.max(a.length, b.length); i++) {
+    const d = (a[i] ?? 0) - (b[i] ?? 0)
+    if (d !== 0) return d
+  }
+  return 0
 }
 
 interface Acc {
@@ -108,23 +116,29 @@ export function describeShownHand(
   won: boolean,
   handNumber?: number,
 ): ShownHand | null {
-  const hole = parseDisplayHoleCards(cards ?? '')
-  const community = parseDisplayCards(board ?? '')
+  if (typeof cards !== 'string' || typeof board !== 'string') return null
+  const hole = parseDisplayHoleCards(cards)
+  const community = parseDisplayCards(board)
   if (!hole || community.length !== 5) return null
   const result = bestHand(hole, community)
   if (!result) return null
-  const made = describeHand(hole, community)
+  // A hand no better than the five cards on the table is the board's, not the
+  // player's: 3-2 on K-K-7-4-9 holds "a pair of kings" and nothing at all.
+  const boardOnly = bestHand([], community)
+  const playsBoard = !!boardOnly && compareScores(result.score, boardOnly.score) <= 0
+  const made = playsBoard ? `only the board (${describeHand(hole, community)})` : describeHand(hole, community)
+  const rank = playsBoard ? 0 : result.rank
   const mine = riverLines.filter(l => actorIs(l, name))
   const betRiver = mine.some(isRaise)
   const calledRiver = mine.some(isCall)
   let kind: ShownHand['kind'] = 'showed'
   let note = `Showed ${made}`
-  if (betRiver && result.rank === 0) { kind = 'bluff'; note = `Bluffed the river with ${made}` }
-  else if (betRiver && result.rank >= 2) { kind = 'value'; note = `Bet the river with ${made}` }
+  if (betRiver && rank === 0) { kind = 'bluff'; note = `Bluffed the river with ${made}` }
+  else if (betRiver && rank >= 2) { kind = 'value'; note = `Bet the river with ${made}` }
   else if (betRiver) { note = `Bet the river with ${made}` }
-  else if (calledRiver && result.rank <= 1) { kind = 'light-call'; note = `Called a river bet with ${made}` }
+  else if (calledRiver && rank <= 1) { kind = 'light-call'; note = `Called a river bet with ${made}` }
   else if (calledRiver) { note = `Called the river with ${made}` }
-  return { handNumber, cards: cards!.trim(), made, kind, won, note: `${note}${won ? ' and won' : ''}` }
+  return { handNumber, cards: cards.trim(), made, kind, won, note: `${note}${won ? ' and won' : ''}` }
 }
 
 export function computeObservedStats(hands: readonly RecordedHandLike[]): Map<string, ObservedPlayerStats> {
@@ -137,7 +151,8 @@ export function computeObservedStats(hands: readonly RecordedHandLike[]): Map<st
 
   for (const hand of hands) {
     if (!hand || !Array.isArray(hand.players) || !Array.isArray(hand.actions)) continue
-    const actions = hand.actions as readonly string[]
+    // Records come back from localStorage: keep only what is a log line
+    const actions = (hand.actions as readonly unknown[]).filter((l): l is string => typeof l === 'string')
     const flopIdx = actions.findIndex(isFlopMarker)
     const turnIdx = actions.findIndex(isTurnMarker)
     const riverIdx = actions.findIndex(isRiverMarker)

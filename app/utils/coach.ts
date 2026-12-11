@@ -16,6 +16,21 @@ import { lineActor } from './observedStats'
 
 export type CoachAction = HandAnalysis['action']
 
+/**
+ * A seed for the equity simulation that depends only on the spot: the hero's
+ * cards, the board and the number of opponents. The simulation is a sample,
+ * and an unseeded one gives a slightly different answer every time it runs;
+ * seeded this way, the same spot always shows the same number and gets the
+ * same advice, however often the panel recomputes.
+ */
+export function spotSeed(hole: readonly { rank: number; suit: string }[], board: readonly { rank: number; suit: string }[], opponents: number): number {
+  let h = 2166136261
+  const mix = (n: number) => { h = Math.imul(h ^ n, 16777619) }
+  for (const c of [...hole, ...board]) { mix(c.rank); mix(c.suit.charCodeAt(0)) }
+  mix(1000 + opponents)
+  return h >>> 0
+}
+
 export interface PreflopSituation {
   raises: number          // raises so far this street (the blinds are not one)
   limpers: number         // calls made before any raise
@@ -62,6 +77,12 @@ export interface CoachContext {
   preflop?: PreflopSituation
   /** The opponent to play against: the bettor when facing a bet, else whoever is in the pot. */
   opponent?: OpponentRead | null
+  /**
+   * Opponents still in the hand. The plays that lean on one player's habit of
+   * calling (bet a pair thin, skip the semi-bluff, bet bigger) are for a pot
+   * against that player alone; with others in, their hands matter too.
+   */
+  opponentsInHand?: number
   /** Formats a chip amount for the text (dollars by default). */
   fmt?: (n: number) => string
 }
@@ -95,7 +116,7 @@ interface Sized { raiseTo: number; isAllIn: boolean; sizing: string }
 function sizeRaise(ctx: CoachContext, kind: 'value' | 'thin' | 'semi-bluff', fmt: (n: number) => string): Sized {
   const allInTo = ctx.heroChips + ctx.heroBet
   const currentBet = ctx.heroBet + ctx.toCall
-  const station = !!ctx.opponent && ctx.opponent.confidence !== 'none' && (ctx.opponent.type === 'station' || ctx.opponent.type === 'passive')
+  const station = !!ctx.opponent && ctx.opponent.confidence !== 'none' && (ctx.opponent.type === 'station' || ctx.opponent.type === 'passive') && (ctx.opponentsInHand ?? 1) <= 1
   let target: number
   let sizing: string
   let commitAt = 1 // share of the stack at which a raise just goes all-in
@@ -188,7 +209,7 @@ export function coachAdvice(a: HandAnalysis, ctx: CoachContext): CoachAdvice {
     let { action, reasoning } = base
     let kind: Decision['kind'] = !preflop && action === 'RAISE' && eq < 55 ? 'semi-bluff' : 'value'
     let note = ''
-    const calls = opp && (opp.type === 'station' || opp.type === 'passive')
+    const calls = opp && (opp.type === 'station' || opp.type === 'passive') && (ctx.opponentsInHand ?? 1) <= 1
     if (!preflop && !facingBet && calls) {
       if (action === 'RAISE' && kind === 'semi-bluff') {
         // A bluff needs a fold, and this player does not fold

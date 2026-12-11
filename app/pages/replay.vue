@@ -467,6 +467,7 @@ function resultClass(result: string): string {
             :hero-bet="gs.hero.value?.betThisRound ?? 0"
             :raise-allowed="gs.heroCanRaise.value"
             :bb="bb"
+            :street="gs.street.value"
             :enabled="true"
             @fold="engine.handleFold"
             @check="engine.handleCheck"

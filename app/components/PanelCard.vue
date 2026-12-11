@@ -43,7 +43,7 @@ watch(open, (v) => {
       </button>
       <slot name="actions" />
       <button
-        class="shrink-0 w-6 h-6 flex items-center justify-center rounded text-gray-500 hover:text-gray-200 hover:bg-gray-800 transition-colors"
+        class="shrink-0 w-6 h-6 flex items-center justify-center rounded text-gray-400 hover:text-gray-200 hover:bg-gray-800 transition-colors"
         :aria-label="`${open ? 'Collapse' : 'Expand'} ${title}`"
         @click="open = !open"
       >

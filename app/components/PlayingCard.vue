@@ -56,7 +56,10 @@ const suitColor = computed(() => isRed.value ? '#dc2626' : '#1a1a1a')
 
       <!-- Card face -->
       <div class="card-face card-front">
-        <template v-if="card">
+        <!-- Only a face-up card has a face in the page. A face-down card used
+             to carry its rank and suit as hidden text, which a screen reader
+             (or anything else that reads the DOM) read out. -->
+        <template v-if="card && faceUp">
           <!-- Top-left corner: rank + small suit -->
           <div class="absolute top-1 left-1.5 flex flex-col items-center leading-none" :style="{ color: suitColor }">
             <span class="font-bold" :class="sizeClasses.corner">{{ RANK_DISPLAY[card.rank] }}</span>

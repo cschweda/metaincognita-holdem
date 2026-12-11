@@ -82,7 +82,16 @@ export function useGameState(bb: Ref<number>, currentBetRef?: Ref<number>) {
   })
 
   const maxRaise = computed(() => hero.value?.chips || 0)
-  const heroCanRaise = computed(() => !raiseClosed.value.has(0))
+  // The hero may raise when the betting is open to them (no short all-in has
+  // closed it), they have chips beyond the call, and somebody else still has
+  // chips to answer with. Against players who are all all-in there is nothing
+  // to raise: the extra chips would only come straight back.
+  const heroCanRaise = computed(() => {
+    const h = hero.value
+    if (!h || raiseClosed.value.has(0)) return false
+    if (h.chips <= toCall.value) return false
+    return playerStates.value.some(p => p.id !== h.id && !p.folded && !p.eliminated && p.chips > 0)
+  })
   const heroTurn = computed(() => waitingForHero.value && !hero.value?.folded && street.value !== 'showdown')
   const heroBusted = computed(() => hero.value && hero.value.chips <= 0 && street.value === 'showdown')
   const activePlayers = computed(() => playerStates.value.filter(p => !p.folded && !p.eliminated))
