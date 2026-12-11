@@ -10,7 +10,9 @@ const props = withDefaults(defineProps<{
   id: string
   title: string
   defaultOpen?: boolean
-}>(), { defaultOpen: true })
+  /** Take whatever height is left in the column and scroll inside it (the hand log). */
+  fill?: boolean
+}>(), { defaultOpen: true, fill: false })
 
 const STORAGE_KEY = 'holdem-panel-v1'
 
@@ -30,8 +32,11 @@ watch(open, (v) => {
 </script>
 
 <template>
-  <section class="rounded-xl border border-gray-700/50 bg-gray-900/80 backdrop-blur-sm text-sm">
-    <header class="flex items-center gap-2 px-4 py-2.5" :class="open ? 'border-b border-gray-700/40' : ''">
+  <section
+    class="rounded-xl border border-gray-700/50 bg-gray-900/80 backdrop-blur-sm text-sm"
+    :class="fill && open ? 'fit:flex fit:min-h-[4.5rem] fit:flex-1 fit:flex-col' : 'shrink-0'"
+  >
+    <header class="flex shrink-0 items-center gap-2 px-3 py-1.5" :class="open ? 'border-b border-gray-700/40' : ''">
       <button
         class="flex-1 min-w-0 flex items-center gap-2 text-left"
         :aria-expanded="open"
@@ -50,7 +55,7 @@ watch(open, (v) => {
         <UIcon :name="open ? 'i-lucide-minus' : 'i-lucide-plus'" class="w-3.5 h-3.5" />
       </button>
     </header>
-    <div v-show="open" :id="`panel-${id}`" class="px-4 py-3">
+    <div v-show="open" :id="`panel-${id}`" class="px-3 py-2" :class="fill ? 'fit:min-h-0 fit:flex-1 fit:overflow-y-auto' : ''">
       <slot />
     </div>
   </section>

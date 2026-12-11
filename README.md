@@ -150,6 +150,8 @@ Everything the 2026-11-11 whole-app review (Round 9) and the 2026-12-11 audit of
 - Each seat is a nameplate with an avatar, the stack, and the position badge on its corner; your seat is marked YOU and your cards are dealt larger
 - Chips a player has put in this street sit on the felt in front of them with the amount, and a gold dealer button marks the button seat
 - Cards, chips and the button are sized against the table's own width (CSS container units), not the window's, so the table holds together when the side panels take their share of the row
+- **The table page fits the window.** In a window at least 1280 px wide and 688 px tall the page does not scroll: the commentary, the table and the side panel are three columns of the window's height. The table is drawn as large as the space left above the bet controls allows (16:10, limited by width or by height, whichever runs out first). In the side panel the coach, the numbers and the opponent card keep their size and the hand log takes what is left, scrolling inside its own card. In a window under 864 px tall some secondary lines give way (the opponent's summary sentence and shown hands, the plain Chen score, the coach's session count). If the cards still do not fit, the side panel scrolls by itself; the page does not. In a smaller window, and on a phone, the page stacks and scrolls as before
+- **Session, Ranges and the full breakdown open as dialogs.** The top bar has Session (hands, results, bankroll, milestones, export, new session) and Ranges (opening and re-raising ranges for your position); the Numbers card has a "Full breakdown" link (equity, chance of each hand, pot odds, implied odds, expected value, stack-to-pot ratio, draws). While one is open the table keys do nothing and auto-deal waits. At a showdown the Numbers card gives its place to the Result card
 - **$ / BB switch** in the top bar: every chip amount on the table (stacks, bets, pot, bet controls, coach sizes) is shown in dollars or in big blinds. The hand log, commentary and exports stay in dollars
 - The app shell and table are dark; a color-mode toggle appears only on the bot gallery (`/bots`) and replay (`/replay`) pages
 - A slim top bar on every route links back to the metaincognita.com hub
@@ -226,7 +228,7 @@ The "About this opponent" card (`app/utils/observedStats.ts`, `app/utils/opponen
 - When a short all-in raises over you after you have acted, the Raise button and sizing controls are hidden: you may only call the difference or fold
 - Prominent bankroll display with running P&L and +/- from starting stack
 - **Pre-action queuing**: "Pre-fold" and "Pre-check" / "Pre-call" buttons while bots are acting. A queued call is for the price shown when you queued it (the chip reads `CALL $X`): if a raise changes the price before your turn, the queue is dropped and you decide. A queued check is dropped as soon as there is something to call. A queued fold always goes through. Cancel anytime before your turn.
-- **Hotkeys on your turn**: `F` fold, `C` check or call, `R` raise to the amount on the raise button (applied as a call when a short all-in has closed your raise). At any time at the table: `A` switches auto-deal, `P` pauses or resumes, and `D` deals the next hand once one is over. Keys pressed with Cmd, Ctrl or Alt held are left to the browser, and no table key works while a bot profile is open over the table. They are bound only while the game page is the active route.
+- **Hotkeys on your turn**: `F` fold, `C` check or call, `R` raise to the amount on the raise button (applied as a call when a short all-in has closed your raise). At any time at the table: `A` switches auto-deal, `P` pauses or resumes, and `D` deals the next hand once one is over. Keys pressed with Cmd, Ctrl or Alt held are left to the browser, and no table key works while a dialog (a bot profile, the session, the ranges, the full breakdown) is open over the table. They are bound only while the game page is the active route.
 
 ### Bot Configurator
 
@@ -331,7 +333,7 @@ The setup screen shows your full table roster with inline controls. Each bot can
 - **New Session** (Session tab) at a running table starts the new session from the stack in front of you, not from the original buy-in
 - **Hand result panel**: the profit shown after a hand is the change in your stack over that hand
 - **Busted bots** are marked eliminated and do not rebuy. Their seats leave the rotation: no cards, no blind, no button, no refilled stack, and the position labels are laid out for the number of players still in (two left is heads-up, D/SB and BB). When every bot is busted the table shows "You busted the whole table." with a **New Table** button; in career mode the only way on is **Leave table**
-- **Auto-deal** (top bar, key `A`, saved in `holdem-auto-deal`): the next hand is dealt 3 seconds after one ends (`session.autoDealDelayMs`). It waits while the game is paused or a bot profile is open, and does nothing when you are busted or the table is cleared
+- **Auto-deal** (top bar, key `A`, saved in `holdem-auto-deal`): the next hand is dealt 3 seconds after one ends (`session.autoDealDelayMs`). It waits while the game is paused or a dialog is open over the table, and does nothing when you are busted or the table is cleared
 - **Auto-save**: the session is written to localStorage when it starts, after every hand, and on tab close
 - **Speed after fold**: bot thinking delays drop from 0.8-2.0s to 0.15-0.35s once you have folded
 - **Stats navigation preserves game state**: the game page is kept alive, so you can open Stats mid-hand and come back to the same table. Bots pause while you are away.
@@ -1251,13 +1253,13 @@ metaincognita-holdem/
 │   │   ├── HandAnalysisModal.vue  # Street-by-street hand analysis with persona explanations
 │   │   ├── HandLogCard.vue        # The current hand's public actions, street by street
 │   │   ├── OpponentCard.vue       # "About this opponent": read, stats, tips, shown hands
-│   │   ├── PanelCard.vue          # Collapsible side-panel card (state saved per card)
+│   │   ├── PanelCard.vue          # Collapsible side-panel card (state saved per card); one card can fill the height left
 │   │   ├── PlayerSeat.vue         # Nameplate with avatar, cards, action badge, tilt indicator, peek
 │   │   ├── PlayingCard.vue        # Card face/back with CSS 3D flip
 │   │   ├── PokerTable.vue         # Felt table: polar seat layout, bets and dealer button on the felt, size container
 │   │   ├── PositionBadge.vue      # D/SB/BB/UTG/CO/MP position badges
 │   │   ├── SetupScreen.vue        # Game config, bot roster, pro count, Nemesis and study toggles
-│   │   └── StatsPanel.vue         # Side panel: result, coach, numbers, opponent, hand log, session, ranges
+│   │   └── StatsPanel.vue         # Side panel: result, coach, numbers, opponent, hand log; dialogs for the breakdown, session and ranges
 │   ├── composables/
 │   │   ├── useCommentary.ts       # Dual-stream commentary engine (Hero POV + TV Broadcast)
 │   │   ├── useGameEngine.ts       # Betting-round loop, action bookkeeping, street advance, table reads

@@ -90,11 +90,11 @@ function play() {
           <span class="text-xs text-gray-400">{{ heroTurn ? 'Coach:' : 'Leaning:' }}</span>
           <span class="text-xl font-bold leading-tight" :class="ACTION_TEXT[advice.action]">{{ headline }}</span>
         </div>
-        <p class="mt-1.5 text-[0.8rem] leading-relaxed text-gray-200">{{ explanation }}</p>
-        <p v-if="advice.opponentNote" class="mt-1.5 text-[0.8rem] leading-relaxed text-amber-300">{{ advice.opponentNote }}</p>
+        <p class="mt-1 text-[0.8rem] leading-snug text-gray-200">{{ explanation }}</p>
+        <p v-if="advice.opponentNote" class="mt-1 text-[0.8rem] leading-snug text-amber-300">{{ advice.opponentNote }}</p>
 
         <UTooltip text="How firm the advice is: the same spot judged a little weaker and a little stronger. One colour means the answer does not change. This is not a solver's mixed strategy.">
-          <div class="mt-3 cursor-help">
+          <div class="mt-2 cursor-help">
             <div class="flex h-1.5 w-full overflow-hidden rounded-full bg-gray-800">
               <div v-for="m in advice.mix" :key="m.action" :class="ACTION_BAR[m.action]" :style="{ width: `${m.pct}%` }" />
             </div>
@@ -104,21 +104,21 @@ function play() {
 
         <button
           v-if="heroTurn"
-          class="mt-3 w-full rounded-lg border border-emerald-600/50 bg-emerald-700/30 px-3 py-1.5 text-xs font-semibold text-emerald-100 transition-all hover:bg-emerald-700/50 active:scale-[0.98]"
+          class="mt-2 w-full rounded-lg border border-emerald-600/50 bg-emerald-700/30 px-3 py-1 text-xs font-semibold text-emerald-100 transition-all hover:bg-emerald-700/50 active:scale-[0.98]"
           @click="play"
         >
           Play it: {{ headline }}
         </button>
       </template>
-      <p v-else class="text-xs text-gray-400">Advice appears when you are dealt in.</p>
+      <p v-else-if="graded === 0" class="text-xs text-gray-400">Advice appears when you are dealt in.</p>
     </template>
 
     <!-- After: reviews of the decisions already made this hand -->
     <template v-else>
       <p v-if="heroTurn" class="text-xs text-gray-300">Your decision. The coach will say what it would have done once you act.</p>
       <p v-else-if="reviews.length === 0" class="text-xs text-gray-400">Nothing to review yet this hand.</p>
-      <ul v-if="reviews.length > 0" class="space-y-2.5" :class="heroTurn ? 'mt-3' : ''">
-        <li v-for="(r, i) in [...reviews].reverse()" :key="reviews.length - i" class="text-[0.8rem] leading-relaxed">
+      <ul v-if="reviews.length > 0" class="max-h-44 space-y-2 overflow-y-auto pr-1" :class="heroTurn ? 'mt-2' : ''">
+        <li v-for="(r, i) in [...reviews].reverse()" :key="reviews.length - i" class="text-[0.8rem] leading-snug">
           <div class="flex items-center gap-1.5">
             <UIcon :name="GRADE[r.grade].icon" class="w-3.5 h-3.5 shrink-0" :class="GRADE[r.grade].cls" />
             <span class="font-semibold text-gray-100">{{ r.played }}</span>
@@ -130,7 +130,7 @@ function play() {
       </ul>
     </template>
 
-    <div v-if="mode !== 'off' && graded > 0" class="mt-3 border-t border-gray-700/40 pt-2 text-[0.7rem] text-gray-400">
+    <div v-if="mode !== 'off' && graded > 0" class="text-[0.7rem] text-gray-400" :class="mode === 'before' && !advice ? '' : 'mt-2 border-t border-gray-700/40 pt-1.5 short:hidden'">
       This session: matched the coach on {{ tally.match }} of {{ graded }} decisions<template v-if="tally.close">, {{ tally.close }} close</template>.
     </div>
   </PanelCard>

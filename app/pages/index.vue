@@ -34,6 +34,7 @@ import { useTableCoach } from '~/composables/useTableCoach'
 import { CHIP_FORMAT_KEY, formatChips, type ChipUnit } from '~/utils/chipFormat'
 import { cleanHeroName, uniqueSeatNames } from '~/utils/seatNames'
 import type { CoachAction } from '~/utils/coach'
+import type { PanelDialog } from '~/components/StatsPanel.vue'
 
 const phase = ref<'setup' | 'table' | 'timeout' | 'busted'>('setup')
 const { session, initSession, recordHand, adoptStoredHands, resetSession, downloadJSON, downloadCSV } = useSessionStats()
@@ -235,6 +236,8 @@ const heroHandNet = ref(0)
 
 // ─── Bot Profile Modal ────────────────────────────────────────
 const botModalOpen = ref(false)
+// The side panel's own dialogs (full breakdown, session, ranges)
+const panelDialog = ref<PanelDialog | null>(null)
 const selectedBotIndex = ref<number | null>(null)
 
 const selectedBotConfig = computed(() => {
@@ -408,7 +411,7 @@ const autoDeal = ref(loadSetting('holdem-auto-deal') === 'on')
 watch(autoDeal, v => saveSetting('holdem-auto-deal', v ? 'on' : 'off'))
 let autoDealTimer: ReturnType<typeof setTimeout> | null = null
 const canDealNext = () =>
-  phase.value === 'table' && gs.street.value === 'showdown' && !gs.heroBusted.value && !tableCleared.value && !botModalOpen.value
+  phase.value === 'table' && gs.street.value === 'showdown' && !gs.heroBusted.value && !tableCleared.value && !botModalOpen.value && !panelDialog.value
 function scheduleAutoDeal() {
   if (autoDealTimer) clearTimeout(autoDealTimer)
   autoDealTimer = null
@@ -419,7 +422,7 @@ function scheduleAutoDeal() {
 }
 // Re-armed when a hand ends, when the switch flips, and when a pause (the
 // button, or leaving the page) lifts or a dialog closes.
-watch([() => gs.street.value, autoDeal, () => engine.paused.value, phase, botModalOpen], scheduleAutoDeal)
+watch([() => gs.street.value, autoDeal, () => engine.paused.value, phase, botModalOpen, panelDialog], scheduleAutoDeal)
 
 // ─── Session milestones (derived from hand records) ──────────────
 const sessionMilestones = computed(() => {
@@ -465,6 +468,7 @@ function onGameKeydown(e: KeyboardEvent) {
   // A dialog is open over the table: its keys are its own. (F pressed while
   // reading a bot's profile used to fold the hand underneath.)
   if (botModalOpen.value) return
+  if (panelDialog.value) return
 
   // Table keys that are not hero actions: A auto-deal, P pause, D deal the next hand.
   if (!e.metaKey && !e.ctrlKey && !e.altKey) {
@@ -1041,9 +1045,9 @@ if (import.meta.dev) {
     </div>
 
     <!-- Game Table -->
-    <div v-else-if="phase === 'table'" class="p-3 sm:p-4">
+    <div v-else-if="phase === 'table'" class="p-3 sm:p-4 fit:flex fit:h-[calc(100dvh-2.25rem)] fit:flex-col fit:overflow-hidden fit:py-3">
       <!-- Top bar -->
-      <div class="flex flex-wrap items-center gap-x-2 gap-y-2 mb-3 max-w-[110rem] mx-auto">
+      <div class="flex flex-wrap items-center gap-x-2 gap-y-2 mb-3 max-w-[110rem] mx-auto fit:mb-2 fit:w-full fit:max-w-[140rem] fit:shrink-0">
         <UButton
           variant="outline"
           color="neutral"
@@ -1128,6 +1132,16 @@ if (import.meta.dev) {
             </button>
           </UTooltip>
 
+          <UTooltip text="This session: hands, results, bankroll, milestones, export">
+            <UButton variant="outline" color="neutral" size="sm" icon="i-lucide-clipboard-list" @click="panelDialog = 'session'">
+              Session
+            </UButton>
+          </UTooltip>
+          <UTooltip text="Standard opening and re-raising ranges for your position">
+            <UButton variant="outline" color="neutral" size="sm" icon="i-lucide-grid-3x3" @click="panelDialog = 'ranges'">
+              Ranges
+            </UButton>
+          </UTooltip>
           <NuxtLink to="/stats">
             <UButton variant="outline" color="neutral" size="sm" icon="i-lucide-bar-chart-2">
               Stats
@@ -1137,11 +1151,11 @@ if (import.meta.dev) {
       </div>
 
       <!-- Main layout -->
-      <div class="flex flex-col xl:flex-row gap-4 max-w-[110rem] mx-auto items-start">
+      <div class="flex flex-col xl:flex-row gap-4 max-w-[110rem] mx-auto items-start fit:min-h-0 fit:w-full fit:max-w-[140rem] fit:flex-1 fit:items-stretch">
         <!-- Commentary column (left). Sticks below the app bar (h-9 = 2.25rem)
              plus the original 1rem gap, so it doesn't slide under the hub exit
              while you scroll a long hand. -->
-        <div class="hidden xl:block w-72 2xl:w-80 shrink-0 xl:sticky xl:top-13">
+        <div class="hidden xl:block w-72 2xl:w-80 shrink-0 xl:sticky xl:top-13 fit:static! fit:h-full fit:min-h-0">
           <CommentaryPanel
             :lines="commentary.lines.value"
             :enabled="commentary.enabled.value"
@@ -1161,8 +1175,13 @@ if (import.meta.dev) {
         </div>
         <!-- w-full: the parent is items-start, so without an explicit width this
              column shrink-wraps below xl and the table collapses to ~315px. -->
-        <div class="w-full flex-1 min-w-0 space-y-3 pt-6 sm:pt-2">
+        <div class="w-full flex-1 min-w-0 space-y-3 pt-6 sm:pt-2 fit:flex fit:min-h-0 fit:flex-col fit:space-y-2 fit:pt-0!">
+          <!-- In a window that fits, the table takes the height left over and is
+               sized by whichever of width and height runs out first (16:10).
+               The padding is room for the seats that hang over the rail. -->
+          <div class="fit:flex fit:min-h-0 fit:flex-1 fit:items-center fit:justify-center fit:px-2 fit:pt-7 fit:pb-9 fit:[container-type:size]">
           <PokerTable
+            class="fit:w-[min(100cqw,calc(100cqh*1.6))]! fit:max-w-none!"
             :player-count="settings?.playerCount || 6"
             :dealer-seat="gs.dealt.value ? gs.dealerSeat.value : -1"
           >
@@ -1229,9 +1248,11 @@ if (import.meta.dev) {
             </template>
           </PokerTable>
 
+          </div>
+
           <!-- Status line: one row of fixed height under the table, so nothing
                below it moves as the action passes around -->
-          <div class="flex min-h-[3.25rem] flex-wrap items-center justify-center gap-x-3 gap-y-2">
+          <div class="flex min-h-[3.25rem] flex-wrap items-center justify-center gap-x-3 gap-y-2 fit:shrink-0">
             <!-- Paused -->
             <div
               v-if="engine.paused.value"
@@ -1324,7 +1345,7 @@ if (import.meta.dev) {
           <!-- Action dock: the bet controls stay on screen for the whole hand
                (dimmed until it is the hero's turn); the buttons that follow a
                hand take the same space, so the page keeps its height -->
-          <div class="flex min-h-[7.5rem] items-start justify-center">
+          <div class="flex min-h-[7.5rem] items-start justify-center fit:shrink-0">
             <BetControls
               v-if="gs.dealt.value && gs.street.value !== 'showdown' && gs.hero.value && !gs.hero.value.folded"
               v-model:amount="raiseAmount"
@@ -1413,10 +1434,12 @@ if (import.meta.dev) {
         </div>
 
         <!-- Stats column -->
-        <div class="w-full xl:w-80 2xl:w-[23rem] shrink-0 xl:sticky xl:top-13 xl:max-h-[calc(100vh-4rem)] xl:overflow-y-auto xl:pr-1">
+        <div class="w-full xl:w-80 2xl:w-[23rem] shrink-0 xl:sticky xl:top-13 xl:max-h-[calc(100vh-4rem)] xl:overflow-y-auto xl:pr-1 fit:static! fit:h-full fit:max-h-none! fit:min-h-0 fit:overflow-visible! fit:pr-0!">
           <StatsPanel
             :analysis="coach.analysis.value"
             :coach-mode="coach.mode.value"
+            :dialog="panelDialog"
+            @update:dialog="panelDialog = $event"
             :advice="coach.advice.value"
             :reviews="coach.reviews.value"
             :tally="coach.tally.value"
@@ -1464,7 +1487,7 @@ if (import.meta.dev) {
       />
 
       <!-- Footer -->
-      <div class="flex items-center justify-center gap-4 py-4 mt-4 border-t border-gray-800/40 text-xs text-gray-400">
+      <div class="flex items-center justify-center gap-4 py-4 mt-4 border-t border-gray-800/40 text-xs text-gray-400 fit:mt-1 fit:shrink-0 fit:border-0 fit:py-0">
         <NuxtLink to="/bots" class="hover:text-gray-400 transition-colors">Bots</NuxtLink>
         <span>&middot;</span>
         <NuxtLink to="/analysis" class="hover:text-gray-400 transition-colors">Bot Analysis</NuxtLink>
