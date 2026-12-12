@@ -14,7 +14,8 @@
     "test:watch": "vitest",
     "typecheck": "nuxt typecheck",
     "probe": "vite-node scripts/exploit-probe.ts",
-    "probe:composite": "vite-node scripts/composite-probe.ts"
+    "probe:composite": "vite-node scripts/composite-probe.ts",
+    "probe:coach": "VITEST=1 COACH_PROBE=1 vite-node scripts/coach-probe.ts"
   },
   "dependencies": {
     "@nuxt/ui": "^4.6.0",

@@ -119,7 +119,7 @@ const fmt = (n: number) => n % 1 === 0 ? `$${n}` : `$${n.toFixed(2)}`
               <td class="py-1.5">{{ config.stakes.find(s => s.level === t.tier)?.name }}</td>
               <td class="py-1.5 font-mono">{{ t.sessions }}</td>
               <td class="py-1.5 font-mono">{{ t.hands }}</td>
-              <td class="py-1.5 font-mono" :class="t.net >= 0 ? 'text-green-400' : 'text-red-400'">{{ t.net >= 0 ? '+' : '' }}{{ fmt(t.net) }}</td>
+              <td class="py-1.5 font-mono" :class="t.net >= 0 ? 'text-green-400' : 'text-red-400'">{{ t.net > 0 ? '+' : t.net < 0 ? '−' : '' }}{{ fmt(Math.abs(t.net)) }}</td>
               <td class="py-1.5 font-mono">{{ t.bb100.toFixed(1) }}</td>
             </tr>
           </tbody>

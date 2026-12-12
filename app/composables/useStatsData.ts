@@ -4,6 +4,7 @@
  * computes lifetime stats, position stats, profit timeline, and provides
  * delete operations (session/hand/all). Extracted from stats.vue.
  */
+import { signedMoney } from '~/utils/chipFormat'
 import { ref, computed } from 'vue'
 import { toPokerStarsFormat, exportHandsAsPokerStars } from '~/utils/pokerStarsExport'
 import { downloadFile } from '~/utils/downloadFile'
@@ -194,7 +195,7 @@ export function useStatsData() {
   }
 
   function formatProfit(n: number): string {
-    return `${n >= 0 ? '+' : ''}$${n}`
+    return signedMoney(n)
   }
 
   function getStakeFromLevel(level: number): { sb: number; bb: number } {
