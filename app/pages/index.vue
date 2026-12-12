@@ -841,7 +841,7 @@ function endHand() {
   const nonFoldedCount = gs.playerStates.value.filter(pl => !pl.folded && !pl.eliminated).length
   for (const p of gs.playerStates.value) {
     if (p.isHero || p.eliminated) continue
-    const won = p.id === winnerId
+    const won = p.id === winnerId || splitSharers.value.includes(p.id)
     const chipsAtStart = startingStack.value
     const lostBigPot = !won && !p.folded && gs.pot.value > chipsAtStart * config.tilt.bigLossThreshold
     const participated = gs.handActionLog.value.some(a =>
@@ -903,7 +903,8 @@ function endHand() {
 
   // Record hand for session stats
   if (heroState) {
-    const heroWon = winnerId === 0
+    // A shared pot is a win for everyone who shares it, whoever got the odd chip
+    const heroWon = winnerId === 0 || splitSharers.value.includes(0)
     const holeStr = heroState.holeCards ? heroState.holeCards.map(c => displayCard(c)).join(' ') : ''
     const boardStr = gs.visibleCommunity.value.map(c => displayCard(c)).join(' ')
 

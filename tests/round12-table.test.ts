@@ -55,6 +55,12 @@ describe('a split pot is read from the hands, not from the amounts', () => {
     expect(page).toMatch(/gs\.heroWonHand\.value = sharers\.includes\(0\)/)
     expect(page).not.toMatch(/awardList\.filter\(a => a\.amount === maxAward\)/)
     expect(src('app/pages/replay.vue')).toMatch(/if \(biggest && biggest\.tiedIds\.includes\(0\)\) winnerId = 0/)
+    // The replay's profit is the hero's share, not the whole pot
+    expect(src('app/pages/replay.vue')).toMatch(/heroAward = awards\.get\(0\) \?\? 0/)
+    expect(src('app/pages/replay.vue')).toMatch(/\? heroAward - gs\.heroTotalWagered\.value/)
+    // The saved hand and the bots' tilt agree with the banner
+    expect(page).toMatch(/const heroWon = winnerId === 0 \|\| splitSharers\.value\.includes\(0\)/)
+    expect(page).toMatch(/const won = p\.id === winnerId \|\| splitSharers\.value\.includes\(p\.id\)/)
     expect(src('app/components/StatsPanel.vue')).toMatch(/winnerName\?\.startsWith\('Split:'\) \? 'SPLIT POT' : 'YOU WIN'/)
     // Each sharer is marked and shown their own part, not the whole pot
     expect(page).toMatch(/splitSharers\.value\.includes\(p\.id\)/)

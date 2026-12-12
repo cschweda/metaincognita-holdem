@@ -22,7 +22,7 @@ A browser-based No-Limit Texas Hold'em cash-game simulator with 27 heuristic bot
 - **One hand.** `dealNewHand` builds and Fisher-Yates-shuffles a deck with `Math.random`, deals two cards to each seat, burns and deals the whole board up front, and moves the button. `postBlindsAndStartBetting` posts the blinds, then `runBettingRound` walks the seats until nobody is left to act: a bot waits a random "thinking" delay and decides; the hero's turn stops the loop until you click or press a key. Every action goes through `applyEngineAction` in `app/utils/bettingEngine.ts`, which clamps raises to the legal minimum and to the stack. When a street starts, `startBettingRound` decides who has to act: nobody, if at most one player has chips left and owes nothing to an all-in. `advanceStreet` reveals the next street, or runs the board out when at most one player still has chips. At hand end the last player standing takes the pot; otherwise `calculateSidePots` and `awardPots` (`app/utils/sidePots.ts`) split it by each player's total investment over the five-card board, with every chip that went in (folded players' included) paid out. Bot tilt, your hero model and the hand record are updated, and you click **Deal Next Hand**. A bot that is out of chips is marked eliminated: from the next deal its seat gets no cards, no blind and no button, and position labels are laid out for the players still in.
 - **One bot decision.** `index.vue` takes the seat's configured stats, applies tilt (`applyTilt`), looks up the persona's consistency by the seat's preset, and builds a read on you (the session window, blended with the Nemesis book and scaled by that bot's familiarity when Nemesis is on), which it passes only while you are still in the hand. It passes those plus the bot's own two cards, the street-visible board, pot, bet to call, stack, seat label, whether the bot acts last among the players who can still act, whether the bet it faces is yours, and table context to `decideBotAction()` in `app/utils/botDecision.ts`. That function re-slices the board to the current street, rolls for a misplay, applies hero adaptation and table flow to a copy of the profile, runs the preflop or postflop branch logic, and applies a stack-commitment rule to the result. It returns `fold`, `check`, `call` or `raise` with a raise-to amount. See [Preflop Decision Flow](#preflop-decision-flow) and [Postflop Decision Flow](#postflop-decision-flow).
 - **What is saved.** Only `localStorage`: the current session and its hands (`holdem-session-stats`), the career (`holdem-career-v1`), the Nemesis book (`holdem-nemesis-v1`), three commentary slider values, four table preferences (coach mode, chip unit, auto-deal, collapsed panel cards), and the debug-log switch. See [Persistence](#persistence).
-- **How it is checked.** `yarn test` runs 74 Vitest files (1,622 tests). Two of them are regression gates on bot strength: the [exploit probe](#exploit-probe-adversarial-validation) plays nine degenerate scripted strategies against a pro lineup and fails if any wins 10 bb/100 or more, and the [composite probe](#composite-probe-round-8) measures single deviations from a solid baseline. GitHub Actions runs `yarn test` on every pull request and on pushes to `main`.
+- **How it is checked.** `yarn test` runs 74 Vitest files (1,622 tests). Three of them are regression gates on bot strength: the [exploit probe](#exploit-probe-adversarial-validation) plays nine degenerate scripted strategies against a pro lineup and fails if any wins 10 bb/100 or more, the [composite probe](#composite-probe-round-8) measures single deviations from a solid baseline, and the [style probe](#style-probe) fails if the bots' read of your style can be turned against them. GitHub Actions runs `yarn test` on every pull request and on pushes to `main`.
 - **Debug log.** Off by default. `holdemLog('on')` in the browser console makes that browser print each decision and each finished hand; the live per-decision lines show only your own hole cards, and bot cards appear in the block printed after the hand ends. See [Debug Hand Log](#debug-hand-log-browser-console).
 
 ### Bot AI
@@ -1010,7 +1010,8 @@ The suite runs in CI as a regression gate (`tests/exploit-probe.test.ts`): seede
 The exploit and composite probes measure the bots. `scripts/coach-probe.ts` measures the **coach**: its hero does exactly what the coach advises, at the same table of bots, with stacks reset to 100 bb each hand. The bots read the hero's style as they do at the live table (see [Style Probe](#style-probe)).
 
 ```bash
-yarn probe:coach                        # 30,000 hands x 8 seeds, with the solid baseline hero beside it
+yarn probe:coach 40000                  # the table below: 40,000 hands x 8 seeds, with the solid baseline hero beside it
+yarn probe:coach                        # the default: 30,000 hands x 8 seeds
 yarn probe:coach 15000 20260712,999,7,4242
 yarn probe:coach 30000 7 tags           # where the money goes, by kind of decision
 ```
@@ -1306,7 +1307,8 @@ yarn install
 yarn dev
 
 # Dev server only: http://localhost:3000/?quickstart skips the setup screen
-# (&demo=N autoplays N hands on the coach's advice; &hero=nit or &hero=maniac plays a style instead)
+# (&demo=N autoplays N hands on the coach's advice; &hero=maniac raises and bets everything instead;
+#  &hero=nit follows the coach but enters a pot only when it says raise)
 # and sits down at the default table (for screenshot tools that cannot click)
 #   &demo=30            play 30 hands at 50x speed first (the hero follows the coach),
 #                       so the opponents have reads; stops at the hero's next turn

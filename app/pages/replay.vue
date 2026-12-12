@@ -239,6 +239,7 @@ function endHand() {
   gs.street.value = 'showdown'
 
   let winnerId = -1
+  let heroAward: number | null = null
   if (gs.activePlayers.value.length === 1) {
     winnerId = gs.activePlayers.value[0].id
     gs.activePlayers.value[0].chips += gs.pot.value
@@ -263,6 +264,8 @@ function endHand() {
     // went to the other player (see the same rule on the table page)
     const biggest = potWinners.reduce<typeof potWinners[number] | undefined>((a, b) => (!a || b.potAmount > a.potAmount ? b : a), undefined)
     if (biggest && biggest.tiedIds.includes(0)) winnerId = 0
+    // What the hero was actually paid: a share of a split, or a side pot
+    heroAward = awards.get(0) ?? 0
   }
 
   gs.heroWonHand.value = winnerId === 0
@@ -271,7 +274,9 @@ function endHand() {
   const heroState = gs.playerStates.value[0]
   if (heroState) {
     const heroWon = winnerId === 0
-    const heroProfit = heroWon ? gs.pot.value - gs.heroTotalWagered.value : -gs.heroTotalWagered.value
+    const heroProfit = heroAward !== null
+      ? heroAward - gs.heroTotalWagered.value
+      : heroWon ? gs.pot.value - gs.heroTotalWagered.value : -gs.heroTotalWagered.value
     replayResult.value = {
       result: heroState.folded ? 'folded' : (heroWon ? 'won' : 'lost'),
       // Net for the hand, as the session records it: a fold costs what was put in
