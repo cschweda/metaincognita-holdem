@@ -12,6 +12,7 @@
  * hand rank + draws postflop). A bot with VPIP 0.30 plays the TOP 30%
  * of hands, not a random 30%.
  */
+import type { HeroStyleRead } from './heroStyle'
 import type { Card } from './cards'
 import { chenScore, chenPlusScore, bestHand, detectDraws, type DrawInfo } from './handAnalysis'
 import { handRankIndex, handPercentile, handCategory, holeCardsToNotation, type HandCategory } from './ranges'
@@ -62,6 +63,7 @@ export interface HeroProfile {
   aggression: number     // hero's observed aggression factor
   handsTracked: number   // total hands in the tracking window
   readStrength?: number  // 0..1 — how much of the adaptation this bot has earned (nemesis familiarity); absent = 1
+  style?: HeroStyleRead  // how tight or loose the hero's betting and re-raising is (utils/heroStyle.ts)
   betSizingTell?: {      // detected bet-sizing pattern (after 8+ showdown hands)
     hasTell: boolean
     bigWithValue: boolean  // true = hero bets big with strong, small with bluffs
@@ -278,6 +280,9 @@ export interface DecisionContext {
   }
   // Table reads — public, table-wide (see utils/tableReads.ts)
   tableReads?: TableReads
+  // Set by decideBotAction from the hero profile's style read, already
+  // scaled by how well this bot knows the hero. Callers do not set it.
+  heroStyle?: { looseness: number; reraiseLean: number; betLean: number }
 }
 
 export interface BotAction {
@@ -326,6 +331,19 @@ export function decideBotAction(profile: BotProfile, ctx: DecisionContext, consi
   let adaptedProfile = heroProfile && heroProfile.handsTracked >= 10 && readStrength > 0
     ? lerpProfiles(profile, applyHeroAdaptation(profile, heroProfile), readStrength)
     : profile
+
+  // ─── Hero style: how tight or loose the hero's raises and bets are ─────
+  // Applies only to a bet or raise the hero made (facingHeroBet), so it
+  // never steers a pot the hero is not driving.
+  const style = heroProfile?.style
+  if (style && readStrength > 0 && ctx.facingHeroBet === true
+    && (style.looseness !== 0 || style.reraiseLean !== 0 || style.betLean !== 0)) {
+    ctx = { ...ctx, heroStyle: {
+      looseness: style.looseness * readStrength,
+      reraiseLean: style.reraiseLean * readStrength,
+      betLean: style.betLean * readStrength,
+    } }
+  }
 
   // ─── Table Flow: adjust for table dynamics ─────
   adaptedProfile = applyTableDynamics(adaptedProfile, ctx.tableDynamics)
@@ -816,6 +834,28 @@ function decidePreflopCore(profile: BotProfile, ctx: DecisionContext, rand: numb
       const chenMax = chenPlusScore(ctx.holeCards, ctx.position ?? '', { vpip: profile.vpip, aggression: profile.aggression })
       handPct = chenToPercentile(chenMax)
       rawHandPct = handPct
+    }
+  }
+
+  // Hero style: facing the hero's raise, every continuing range is scaled by
+  // what that raise means. A hero who plays one hand in eight raises a
+  // stronger range than the ranges were built for, so they shrink; a hero who
+  // plays every other hand gets them wider. Scaling the percentile scales
+  // each range by the same factor, so a 4-bet range narrows in proportion
+  // instead of vanishing. Facing a 3-bet or more, the hero's 3-bet rate
+  // carries most of the read.
+  if (ctx.heroStyle && toCall > 0) {
+    const HS = STRAT.heroStyle
+    const lean = raiseLevel >= 2
+      ? HS.reraiseFromThreeBet * ctx.heroStyle.reraiseLean + (1 - HS.reraiseFromThreeBet) * ctx.heroStyle.looseness
+      : ctx.heroStyle.looseness
+    const weight = raiseLevel >= 2
+      ? (lean < 0 ? HS.preflopReraiseTight : HS.preflopReraiseLoose)
+      : (lean < 0 ? HS.preflopOpenTight : HS.preflopOpenLoose)
+    const scale = 1 + weight * Math.max(-1, Math.min(1, lean))
+    if (scale !== 1) {
+      handPct = Math.min(1, handPct / scale)
+      rawHandPct = Math.min(1, rawHandPct / scale)
     }
   }
 
@@ -1610,6 +1650,16 @@ function decidePostflopCore(profile: BotProfile, ctx: DecisionContext, _rand: nu
       if (currentSizing < tell.strongAvgSizing * 1.1) sizingExploit = 0.70
       else if (currentSizing > tell.weakAvgSizing * 0.9) sizingExploit = 1.40
     }
+  }
+
+  // Hero style: a bet from a hero whose bets have meant a hand is continued
+  // against less often, one from a hero who bets everything more often. It
+  // rides the same multiplier as the sizing tell, so each rule's own floor
+  // and ceiling still bound it.
+  if (ctx.heroStyle) {
+    const HS = STRAT.heroStyle
+    const lean = Math.max(-1, Math.min(1, ctx.heroStyle.betLean + HS.betFromLooseness * ctx.heroStyle.looseness))
+    sizingExploit *= 1 + (lean < 0 ? HS.postflopCallTight : HS.postflopCallLoose) * lean
   }
 
   const streetFactor = baseStreetFactor * passiveBoost * sizingExploit

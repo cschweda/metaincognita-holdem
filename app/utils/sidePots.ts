@@ -101,9 +101,11 @@ export function awardPots(
   players: { id: number; holeCards: [Card, Card] | null }[],
   community: Card[],
   buttonSeat?: number,
-): { awards: Map<number, number>; potWinners: { potAmount: number; winnerId: number; winnerName?: string }[] } {
+): { awards: Map<number, number>; potWinners: { potAmount: number; winnerId: number; tiedIds: number[]; winnerName?: string }[] } {
   const awards = new Map<number, number>()
-  const potWinners: { potAmount: number; winnerId: number }[] = []
+  // tiedIds: everyone who shares the pot (one id when it is not split). The
+  // amounts cannot say this: an odd chip makes the shares of a split unequal.
+  const potWinners: { potAmount: number; winnerId: number; tiedIds: number[] }[] = []
 
   for (const pot of pots) {
     // Find best hand among eligible players (rank7: integer strength, equal ⇔ tie)
@@ -142,10 +144,10 @@ export function awardPots(
         const award = share + (i === 0 ? remainder : 0)
         awards.set(orderedIds[i], (awards.get(orderedIds[i]) || 0) + award)
       }
-      potWinners.push({ potAmount: pot.amount, winnerId: orderedIds[0] })
+      potWinners.push({ potAmount: pot.amount, winnerId: orderedIds[0]!, tiedIds: orderedIds })
     } else if (bestId >= 0) {
       awards.set(bestId, (awards.get(bestId) || 0) + pot.amount)
-      potWinners.push({ potAmount: pot.amount, winnerId: bestId })
+      potWinners.push({ potAmount: pot.amount, winnerId: bestId, tiedIds: [bestId] })
     }
   }
 

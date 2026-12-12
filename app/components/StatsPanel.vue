@@ -46,7 +46,7 @@ const props = defineProps<{
   winnerName?: string
   winnerCards?: string
   winnerHand?: string
-  showdownPlayers?: { name: string; cards: string; hand: string; isHero: boolean; isWinner: boolean }[]
+  showdownPlayers?: { name: string; cards: string; hand: string; isHero: boolean; isWinner: boolean; won?: number }[]
   sessionStats?: {
     handsPlayed: number
     handsWon: number
@@ -268,7 +268,7 @@ function isInRange(hands: string[]): boolean {
               :class="heroWon ? 'bg-green-600/30 border border-green-500/30' : heroFolded ? 'bg-gray-700/30 border border-gray-600/30' : 'bg-red-600/20 border border-red-500/20'"
             >
               <div class="text-lg font-bold" :class="heroWon ? 'text-green-400' : heroFolded ? 'text-gray-400' : 'text-red-400'">
-                {{ heroWon ? 'YOU WIN' : heroFolded ? 'YOU FOLDED' : 'YOU LOSE' }}
+                {{ heroWon ? (winnerName?.startsWith('Split:') ? 'SPLIT POT' : 'YOU WIN') : heroFolded ? 'YOU FOLDED' : 'YOU LOSE' }}
               </div>
             </div>
 
@@ -290,7 +290,7 @@ function isInRange(hands: string[]): boolean {
                 <div class="text-sm font-mono text-white">{{ sp.cards }}</div>
                 <div v-if="sp.hand" class="text-xs text-gray-300 mt-0.5">{{ sp.hand }}</div>
                 <div v-if="sp.isHero && !heroWon" class="text-red-400 font-mono font-bold text-sm mt-1">{{ signedMoney(heroNetProfit || 0) }}</div>
-                <div v-if="sp.isWinner" class="text-green-400 font-mono font-bold text-sm mt-1">+${{ winAmount || 0 }}</div>
+                <div v-if="sp.isWinner" class="text-green-400 font-mono font-bold text-sm mt-1">+${{ sp.won ?? winAmount ?? 0 }}</div>
               </div>
             </div>
             <!-- Fallback: old 2-player comparison when showdownPlayers not provided -->

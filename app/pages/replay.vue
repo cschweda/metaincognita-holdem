@@ -248,7 +248,7 @@ function endHand() {
       id: p.id, totalInvested: p.totalInvested, folded: p.folded, holeCards: p.holeCards,
     }))
     const pots = calculateSidePots(contributors)
-    const { awards } = awardPots(
+    const { awards, potWinners } = awardPots(
       pots,
       gs.playerStates.value.map(p => ({ id: p.id, holeCards: p.holeCards })),
       community,
@@ -259,6 +259,10 @@ function endHand() {
       gs.playerStates.value[pid].chips += amount
       if (amount > maxAward) { maxAward = amount; winnerId = pid }
     }
+    // A hero who shares the biggest pot has won it, even when the odd chip
+    // went to the other player (see the same rule on the table page)
+    const biggest = potWinners.reduce<typeof potWinners[number] | undefined>((a, b) => (!a || b.potAmount > a.potAmount ? b : a), undefined)
+    if (biggest && biggest.tiedIds.includes(0)) winnerId = 0
   }
 
   gs.heroWonHand.value = winnerId === 0

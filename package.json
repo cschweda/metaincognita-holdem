@@ -15,7 +15,8 @@
     "typecheck": "nuxt typecheck",
     "probe": "vite-node scripts/exploit-probe.ts",
     "probe:composite": "vite-node scripts/composite-probe.ts",
-    "probe:coach": "VITEST=1 COACH_PROBE=1 vite-node scripts/coach-probe.ts"
+    "probe:coach": "VITEST=1 COACH_PROBE=1 vite-node scripts/coach-probe.ts",
+    "probe:style": "VITEST=1 STYLE_PROBE=1 vite-node scripts/style-probe.ts"
   },
   "dependencies": {
     "@nuxt/ui": "^4.6.0",
@@ -33,5 +34,9 @@
     "vitest": "^4.1.2",
     "vue-tsc": "^3.3.7"
   },
-  "packageManager": "yarn@1.22.22+sha512.a6b2f7906b721bba3d67d4aff083df04dad64c399707841b7acf00f6b133b7ac24255f2652fa22ae3534329dc6180534e98d17432037ff6fd140556e2bb3137e"
+  "packageManager": "yarn@1.22.22+sha512.a6b2f7906b721bba3d67d4aff083df04dad64c399707841b7acf00f6b133b7ac24255f2652fa22ae3534329dc6180534e98d17432037ff6fd140556e2bb3137e",
+  "resolutions": {
+    "cross-spawn": "^7.1.2",
+    "shell-quote": "^1.12.0"
+  }
 }
