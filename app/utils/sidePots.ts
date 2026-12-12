@@ -74,6 +74,25 @@ export function calculateSidePots(contributors: PotContributor[]): SidePot[] {
 }
 
 /**
+ * The part of the biggest bet that nobody matched. It was never at risk, so
+ * it goes back to the bettor and is not part of the pot: a $854 shove into a
+ * $346 stack is a $692 pot, not $1200 with a "+$1200" win.
+ *
+ * Returns the player and the amount, or null when every chip was matched.
+ * Only a player still in the hand can have an uncalled bet (chips a folded
+ * player put in beyond everyone else are dead money and stay in the pot).
+ */
+export function uncalledBet(contributors: readonly Pick<PotContributor, 'id' | 'totalInvested' | 'folded'>[]): { id: number; amount: number } | null {
+  if (contributors.length < 2) return null
+  const sorted = [...contributors].sort((a, b) => b.totalInvested - a.totalInvested)
+  const top = sorted[0]!
+  const next = sorted[1]!
+  const amount = top.totalInvested - next.totalInvested
+  if (top.folded || !(amount > 0)) return null
+  return { id: top.id, amount }
+}
+
+/**
  * Determine winners for each pot and return chip awards.
  * Returns a map of playerId → chips won.
  */

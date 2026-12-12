@@ -9,6 +9,7 @@ import { chenScore, chenPlusScore, bestHand, detectDraws, HAND_RANK_NAMES } from
 import config from '@config'
 import { getTableDynamics as sharedTableDynamics } from '~/utils/gameSimulation'
 import { applyEngineAction, startBettingRound } from '~/utils/bettingEngine'
+import { uncalledBet } from '~/utils/sidePots'
 import { canRevealBotThinking } from '~/utils/thinkingInsight'
 import { logDecision } from '~/utils/devHandLog'
 import { effectiveTiltSeverity } from '~/utils/botDecision'
@@ -272,6 +273,23 @@ export function useGameEngine(options: GameEngineOptions) {
   }
 
   /** Close the table-read sample for this hand, then hand off to the page. */
+  /**
+   * Hand back the part of the biggest bet nobody matched (utils/sidePots.ts).
+   * Called when betting is over: at an all-in runout, so the pot on the table
+   * is the pot being played for, and again when the hand ends (a second call
+   * finds nothing left to return).
+   */
+  function returnUncalledBet() {
+    const back = uncalledBet(gs.playerStates.value.filter(p => !p.eliminated))
+    if (!back) return
+    const p = gs.playerStates.value[back.id]
+    if (!p) return
+    p.chips += back.amount
+    p.totalInvested -= back.amount
+    gs.pot.value -= back.amount
+    if (p.id === 0) gs.heroTotalWagered.value -= back.amount
+  }
+
   function endHand() {
     finishTableHand(tableReadState, {
       sawFlop: gs.street.value !== 'preflop',
@@ -410,6 +428,7 @@ export function useGameEngine(options: GameEngineOptions) {
 
     // All-in runout: if fewer than 2 players have chips, skip betting and deal next street
     if (gs.activeNonAllIn.value.length <= 1) {
+      returnUncalledBet()
       // Auto-advance to next street (no betting possible)
       const delay = 800
       scheduleTimeout(() => advanceStreet(), delay)
@@ -496,6 +515,7 @@ export function useGameEngine(options: GameEngineOptions) {
     handleRaise,
     resumeBettingAfterHero,
     recordHandWinner,
+    returnUncalledBet,
     resetTableReads,
     schedule: scheduleTimeout,
     cleanup,

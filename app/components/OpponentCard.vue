@@ -57,7 +57,7 @@ const cells = computed(() => {
 </script>
 
 <template>
-  <PanelCard id="opponent" title="About this opponent">
+  <PanelCard id="opponent" title="About this opponent" shrink>
     <template v-if="opponents.length > 0">
       <!-- Who: every opponent, the current one marked. Click to hold the card on one. -->
       <div class="flex flex-wrap gap-1.5">
@@ -85,7 +85,7 @@ const cells = computed(() => {
 
       <template v-if="current">
         <div class="mt-2 flex items-baseline justify-between gap-2">
-          <div class="min-w-0 truncate text-base leading-tight">
+          <div class="min-w-0 text-base leading-tight">
             <span class="font-bold text-white">{{ current.name }}</span>
             <span class="text-gray-400"> · </span>
             <span class="font-semibold" :class="TONE[current.read.tone]">{{ current.read.label }}</span>

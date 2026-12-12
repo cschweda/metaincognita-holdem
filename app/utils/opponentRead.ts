@@ -207,6 +207,31 @@ export function pickFocusOpponent(o: {
   return acting ? { name: acting.name, reason: 'acting' } : null
 }
 
+/**
+ * How many times the hero has been raised on the current street after
+ * putting chips in: bet and raised is 1, raised back and raised again is 2.
+ * Postflop only (preflop the count of raises does this job). A second raise
+ * is a much stronger hand than a first bet, and the coach folds accordingly.
+ */
+export function raisesFacedThisStreet(log: readonly string[], names: readonly string[], heroName: string): number {
+  let streetStart = -1
+  log.forEach((l, i) => { if (typeof l === 'string' && l.startsWith('--- ')) streetStart = i })
+  if (streetStart < 0 || log[streetStart]!.startsWith('--- PREFLOP')) return 0
+  let heroIn = false
+  let faced = 0
+  for (const line of log.slice(streetStart + 1)) {
+    if (typeof line !== 'string') continue
+    const actor = lineActor(line, names)
+    if (!actor) continue
+    if (actor === heroName) {
+      if (isRaiseLine(line) || isCallLine(line)) heroIn = true
+    } else if (heroIn && isRaiseLine(line)) {
+      faced++
+    }
+  }
+  return faced
+}
+
 export const FOCUS_REASON_LABEL: Record<FocusReason, string> = {
   bettor: 'Bet this street',
   aggressor: 'Last to raise',
