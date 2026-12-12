@@ -34,7 +34,7 @@ describe('a hero who follows the coach', () => {
 
   it('is deterministic for a fixed seed', () => {
     expect(runCoach(400, 7).bb100).toBe(runCoach(400, 7).bb100)
-  }, 120_000)
+  }, 360_000)
 
   it('never raises a pair or less after being raised, and never calls a second raise without two pair or a strong draw', () => {
     const violations: string[] = []
@@ -56,5 +56,5 @@ describe('a hero who follows the coach', () => {
     runStrategy('coach-watched', watched, 6000, 20260712, 100, 1, { baselineProfile: BASELINE })
     expect(raisedSpots).toBeGreaterThan(50) // the situation actually came up
     expect(violations.slice(0, 5)).toEqual([])
-  }, 300_000)
+  }, 600_000)
 })

@@ -19,6 +19,8 @@ const props = withDefaults(defineProps<{
   isHero?: boolean
   isActive?: boolean
   folded?: boolean
+  /** The hand is over: a folded seat turns its cards face up, so the whole table can be studied. */
+  revealFolded?: boolean
   eliminated?: boolean
   stakeLevel?: number
   peekable?: boolean
@@ -52,6 +54,8 @@ function togglePeek() {
 }
 
 const cardsVisible = computed(() => props.showCards || peeking.value)
+// Only once the hand is over, and only a seat that was dealt in
+const shownFolded = computed(() => props.folded && props.revealFolded && !!props.holeCards)
 
 const formattedChips = computed(() => fmt(props.chips))
 
@@ -80,7 +84,7 @@ const cardWidth = computed(() => (props.isHero ? 'w-[clamp(3.25rem,9.2cqw,6rem)]
   <div
     v-if="!eliminated"
     class="group flex flex-col items-center gap-1 transition-all duration-300 relative"
-    :class="{ 'opacity-35 grayscale': folded }"
+    :class="{ 'opacity-35 grayscale': folded && !shownFolded, 'opacity-85': shownFolded }"
   >
     <!-- Action badge (floats above everything) -->
     <div
@@ -95,7 +99,16 @@ const cardWidth = computed(() => (props.isHero ? 'w-[clamp(3.25rem,9.2cqw,6rem)]
 
     <!-- Hole cards. A folded seat keeps the space (and says so), so it does not jump. -->
     <div class="relative flex" :class="isHero ? 'gap-1 sm:gap-2' : 'gap-0.5 sm:gap-1'">
-      <template v-if="holeCards && !folded">
+      <template v-if="holeCards && shownFolded">
+        <!-- Turned up after the hand, but see-through: at a glance, the solid
+             cards are the hands that went to the end. The hero's included. -->
+        <div class="flex opacity-55" data-testid="folded-cards" :class="isHero ? 'gap-1 sm:gap-2' : 'gap-0.5 sm:gap-1'">
+          <PlayingCard :card="holeCards[0]" face-up :size="isHero ? 'hero' : 'seat'" />
+          <PlayingCard :card="holeCards[1]" face-up :size="isHero ? 'hero' : 'seat'" />
+        </div>
+        <span class="absolute -bottom-1 left-1/2 -translate-x-1/2 z-10 rounded bg-gray-950/85 px-1.5 text-[0.6rem] font-semibold uppercase tracking-wide text-red-300">Folded</span>
+      </template>
+      <template v-else-if="holeCards && !folded">
         <div class="flex" :class="[isHero ? 'gap-1 sm:gap-2' : 'gap-0.5 sm:gap-1', { 'cursor-pointer': peekable && !isHero }]" @click="togglePeek">
           <PlayingCard :card="holeCards[0]" :face-up="cardsVisible" :size="isHero ? 'hero' : 'seat'" />
           <PlayingCard :card="holeCards[1]" :face-up="cardsVisible" :size="isHero ? 'hero' : 'seat'" />

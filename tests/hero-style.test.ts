@@ -1,0 +1,314 @@
+/**
+ * The hero's style as the table sees it (utils/heroStyle.ts): the counters,
+ * the two horizons, the decay, and the read the bots act on.
+ */
+import { describe, it, expect } from 'vitest'
+import config from '../holdem.config'
+import {
+  createHeroStyleState, noteHeroStyleAction, finishHeroStyleHand, readHeroStyle,
+  leanFromBand, agree, tableScale,
+  type HeroStyleConfig, type HeroStyleState,
+} from '../app/utils/heroStyle'
+
+// No decay, tiny short horizon share: the long-run arithmetic on its own
+const CFG: HeroStyleConfig = {
+  halfLifeHands: 1e9,
+  fastHalfLifeHands: 1e9,
+  fastSampleShare: 1,
+  showdownHalfLifeHands: 1e9,
+  minHands: 20,
+  minThreeBetChances: 10,
+  minPostflopActions: 20,
+  minShownBets: 5,
+  vpip: { tightFull: 0.10, tight: 0.16, loose: 0.25, looseFull: 0.40 },
+  threeBet: { tightFull: 0.01, tight: 0.04, loose: 0.10, looseFull: 0.20 },
+  postflopAgg: { tightFull: 0.05, tight: 0.15, loose: 0.45, looseFull: 0.75 },
+  shownWeak: { tightFull: 0.10, tight: 0.25, loose: 0.60, looseFull: 0.80 },
+  shownWeight: 0.6,
+}
+
+interface Hand { enter?: boolean; threeBet?: boolean | null; bets?: number; checks?: number; shown?: 'strong' | 'weak' | null }
+/** Play `n` identical hands. */
+function play(s: HeroStyleState, n: number, hand: Hand, cfg = CFG) {
+  for (let i = 0; i < n; i++) {
+    if (hand.threeBet !== null && hand.threeBet !== undefined) {
+      noteHeroStyleAction(s, { street: 'preflop', type: hand.threeBet ? 'raise' : 'fold', preflopRaisesBefore: 1 })
+    }
+    else if (hand.enter) noteHeroStyleAction(s, { street: 'preflop', type: 'raise', preflopRaisesBefore: 0 })
+    else noteHeroStyleAction(s, { street: 'preflop', type: 'fold', preflopRaisesBefore: 0 })
+    for (let b = 0; b < (hand.bets ?? 0); b++) noteHeroStyleAction(s, { street: 'flop', type: 'raise' })
+    for (let c = 0; c < (hand.checks ?? 0); c++) noteHeroStyleAction(s, { street: 'flop', type: 'check' })
+    finishHeroStyleHand(s, hand.shown ?? null, cfg)
+  }
+}
+
+describe('what counts', () => {
+  it('a hand is voluntary when the hero calls or raises before the flop, once per hand', () => {
+    const s = createHeroStyleState()
+    noteHeroStyleAction(s, { street: 'preflop', type: 'call', preflopRaisesBefore: 0 })
+    noteHeroStyleAction(s, { street: 'preflop', type: 'raise', preflopRaisesBefore: 2 })
+    finishHeroStyleHand(s, null, CFG)
+    noteHeroStyleAction(s, { street: 'preflop', type: 'check', preflopRaisesBefore: 0 }) // big blind, free flop
+    finishHeroStyleHand(s, null, CFG)
+    noteHeroStyleAction(s, { street: 'preflop', type: 'fold', preflopRaisesBefore: 1 })
+    finishHeroStyleHand(s, null, CFG)
+    expect(s.slow.hands).toBeCloseTo(3, 6)
+    expect(s.slow.voluntary).toBeCloseTo(1, 6)
+  })
+
+  it('a 3-bet chance is a preflop action facing exactly one raise', () => {
+    const s = createHeroStyleState()
+    noteHeroStyleAction(s, { street: 'preflop', type: 'raise', preflopRaisesBefore: 0 }) // an open
+    noteHeroStyleAction(s, { street: 'preflop', type: 'call', preflopRaisesBefore: 2 })  // facing a 3-bet
+    expect(s.slow.threeBetChances).toBe(0)
+    noteHeroStyleAction(s, { street: 'preflop', type: 'fold', preflopRaisesBefore: 1 })
+    noteHeroStyleAction(s, { street: 'preflop', type: 'raise', preflopRaisesBefore: 1 })
+    expect(s.slow.threeBetChances).toBe(2)
+    expect(s.slow.threeBets).toBe(1)
+    expect(s.fast.threeBetChances).toBe(2)
+  })
+
+  it('a postflop fold is neither aggressive nor passive', () => {
+    const s = createHeroStyleState()
+    noteHeroStyleAction(s, { street: 'turn', type: 'fold' })
+    expect(s.slow.postflopAggressive + s.slow.postflopPassive).toBe(0)
+  })
+
+  it('a showdown counts only when the hero bet or raised after the flop', () => {
+    const s = createHeroStyleState()
+    play(s, 3, { checks: 2, shown: 'strong' })
+    expect(s.shownStrong + s.shownWeak).toBe(0)
+    play(s, 2, { bets: 1, shown: 'strong' })
+    play(s, 1, { bets: 1, shown: 'weak' })
+    expect(s.shownStrong).toBeCloseTo(2, 6)
+    expect(s.shownWeak).toBeCloseTo(1, 6)
+  })
+
+  it('a preflop raise alone does not make a showdown count', () => {
+    const s = createHeroStyleState()
+    play(s, 1, { enter: true, shown: 'weak' })
+    expect(s.shownWeak).toBe(0)
+  })
+
+  it('the per-hand flags do not carry into the next hand', () => {
+    const s = createHeroStyleState()
+    play(s, 1, { enter: true, bets: 1, shown: null })
+    play(s, 1, { checks: 1, shown: 'weak' })
+    expect(s.shownWeak).toBe(0)
+    expect(s.slow.voluntary).toBeCloseTo(1, 6)
+  })
+})
+
+describe('bands', () => {
+  const b = { tightFull: 0.10, tight: 0.20, loose: 0.30, looseFull: 0.50 }
+  it('is 0 inside the band and at its edges', () => {
+    for (const x of [0.20, 0.25, 0.30]) expect(leanFromBand(x, b)).toBe(0)
+  })
+  it('runs linearly to −1 and +1 and stops there', () => {
+    expect(leanFromBand(0.15, b)).toBeCloseTo(-0.5, 9)
+    expect(leanFromBand(0.10, b)).toBe(-1)
+    expect(leanFromBand(0, b)).toBe(-1)
+    expect(leanFromBand(0.40, b)).toBeCloseTo(0.5, 9)
+    expect(leanFromBand(0.50, b)).toBe(1)
+    expect(leanFromBand(1, b)).toBe(1)
+  })
+  it('two horizons agree on the weaker read, and on nothing when they differ', () => {
+    expect(agree(-0.8, -0.3)).toBe(-0.3)
+    expect(agree(0.2, 0.9)).toBe(0.2)
+    expect(agree(-0.8, 0.9)).toBe(0)
+    expect(agree(0, 0.9)).toBe(0)
+    expect(agree(-0.5, 0)).toBe(0)
+  })
+  it('the preflop bands widen for a short-handed table and not for a full one', () => {
+    expect(tableScale(8, 0.12)).toBe(1)
+    expect(tableScale(9, 0.12)).toBe(1)
+    expect(tableScale(6, 0.12)).toBeCloseTo(1.24, 9)
+    expect(tableScale(2, 0.12)).toBeCloseTo(1.72, 9)
+    expect(tableScale(1, 0.12)).toBeCloseTo(1.72, 9)
+  })
+})
+
+describe('the read', () => {
+  it('is neutral with no sample', () => {
+    const r = readHeroStyle(createHeroStyleState(), CFG)
+    expect(r).toEqual({ looseness: 0, reraiseLean: 0, betLean: 0, vpip: null, threeBetRate: null, postflopAggression: null, shownWeakShare: null })
+  })
+
+  it('stays neutral below each sample minimum', () => {
+    const s = createHeroStyleState()
+    play(s, 9, { threeBet: false })                         // 9 hands < 20, 9 chances < 10
+    play(s, 4, { enter: true, bets: 1, shown: 'strong' })   // 4 actions < 20, 4 shown < 5
+    const r = readHeroStyle(s, CFG)
+    expect(r.looseness).toBe(0)
+    expect(r.reraiseLean).toBe(0)
+    expect(r.betLean).toBe(0)
+  })
+
+  it('a hero inside every normal band reads neutral', () => {
+    const s = createHeroStyleState()
+    // plays 20% of hands, 3-bets 2 of 30 chances (6.7%), bets 3 actions in 10, shows weak 40%
+    play(s, 2, { threeBet: true, bets: 3, checks: 7, shown: 'strong' })
+    play(s, 28, { threeBet: false })
+    play(s, 4, { enter: true, bets: 3, checks: 7, shown: 'strong' })
+    play(s, 4, { enter: true, bets: 3, checks: 7, shown: 'weak' })
+    play(s, 12, {})
+    const r = readHeroStyle(s, CFG)
+    expect(r.vpip).toBeCloseTo(0.2, 6)
+    expect(r.looseness).toBe(0)
+    expect(r.reraiseLean).toBe(0)
+    expect(r.betLean).toBe(0)
+  })
+
+  it('a hero who folds almost everything reads tight; one who plays everything reads loose', () => {
+    const tight = createHeroStyleState()
+    play(tight, 19, {}); play(tight, 1, { enter: true }); play(tight, 20, {})
+    expect(readHeroStyle(tight, CFG).vpip).toBeCloseTo(0.025, 6)
+    expect(readHeroStyle(tight, CFG).looseness).toBe(-1)
+    const loose = createHeroStyleState()
+    play(loose, 40, { enter: true })
+    expect(readHeroStyle(loose, CFG).looseness).toBe(1)
+  })
+
+  it('the same hero reads less loose at a short-handed table', () => {
+    const s = createHeroStyleState()
+    play(s, 30, { enter: true }); play(s, 70, {})          // 30% of hands
+    expect(readHeroStyle(s, CFG, 1).looseness).toBeCloseTo((0.30 - 0.25) / 0.15, 6)
+    expect(readHeroStyle(s, CFG, tableScale(6, 0.12)).looseness).toBe(0)
+  })
+
+  it('a hero who never 3-bets reads tight to a re-raise; one who always does reads loose', () => {
+    const tight = createHeroStyleState()
+    play(tight, 30, { threeBet: false })
+    expect(readHeroStyle(tight, CFG).reraiseLean).toBe(-1)
+    const loose = createHeroStyleState()
+    play(loose, 30, { threeBet: true })
+    expect(readHeroStyle(loose, CFG).reraiseLean).toBe(1)
+  })
+
+  it('a hero who bets every action reads loose after the flop; one who never bets reads tight', () => {
+    const loose = createHeroStyleState()
+    play(loose, 30, { enter: true, bets: 2 })
+    expect(readHeroStyle(loose, CFG).betLean).toBe(1)
+    const tight = createHeroStyleState()
+    play(tight, 30, { enter: true, checks: 2 })
+    expect(readHeroStyle(tight, CFG).betLean).toBe(-1)
+  })
+
+  it('what the hero shows down outweighs how often they bet', () => {
+    const honest = createHeroStyleState()   // bets at a normal rate; every shown bet was strong
+    play(honest, 10, { enter: true, bets: 3, checks: 7, shown: 'strong' })
+    const r = readHeroStyle(honest, CFG)
+    expect(r.shownWeakShare).toBe(0)
+    expect(r.betLean).toBeCloseTo(-0.6, 6)
+    const bluffer = createHeroStyleState()  // bets at a normal rate; every shown bet was nothing
+    play(bluffer, 10, { enter: true, bets: 3, checks: 7, shown: 'weak' })
+    expect(readHeroStyle(bluffer, CFG).betLean).toBeCloseTo(0.6, 6)
+  })
+
+  it('every lean stays within −1..+1 whatever the hero does', () => {
+    const hands: Hand[] = [
+      { enter: true, bets: 5, shown: 'weak', threeBet: true },
+      { checks: 5, shown: 'strong', threeBet: false },
+      { enter: true, bets: 1, checks: 1, shown: 'strong' },
+      {},
+    ]
+    for (const a of hands) for (const b of hands) {
+      const s = createHeroStyleState()
+      play(s, 80, a, config.strategy.heroStyle)
+      play(s, 80, b, config.strategy.heroStyle)
+      const r = readHeroStyle(s, config.strategy.heroStyle)
+      for (const k of ['looseness', 'reraiseLean', 'betLean'] as const) {
+        expect(Number.isFinite(r[k])).toBe(true)
+        expect(Math.abs(r[k])).toBeLessThanOrEqual(1)
+      }
+    }
+  })
+})
+
+describe('decay and the two horizons (shipped config)', () => {
+  const HS = config.strategy.heroStyle
+
+  it('a hand one half-life old counts half, on each horizon', () => {
+    const s = createHeroStyleState()
+    noteHeroStyleAction(s, { street: 'flop', type: 'raise' })
+    finishHeroStyleHand(s, null, HS)
+    const slow1 = s.slow.postflopAggressive
+    const fast1 = s.fast.postflopAggressive
+    for (let i = 0; i < HS.fastHalfLifeHands; i++) finishHeroStyleHand(s, null, HS)
+    expect(s.fast.postflopAggressive / fast1).toBeCloseTo(0.5, 6)
+    for (let i = HS.fastHalfLifeHands; i < HS.halfLifeHands; i++) finishHeroStyleHand(s, null, HS)
+    expect(s.slow.postflopAggressive / slow1).toBeCloseTo(0.5, 6)
+  })
+
+  it('the memory is bounded, so a read cannot be banked forever', () => {
+    const s = createHeroStyleState()
+    play(s, 5000, { enter: true, bets: 1, checks: 1 }, HS)
+    expect(s.slow.hands).toBeLessThan(HS.halfLifeHands / Math.LN2 + 1)
+    expect(s.fast.hands).toBeLessThan(HS.fastHalfLifeHands / Math.LN2 + 1)
+  })
+
+  it('a long tight history is dropped within 40 hands of the hero opening up', () => {
+    const s = createHeroStyleState()
+    play(s, 600, {}, HS)                       // folds everything: as tight as it gets
+    expect(readHeroStyle(s, HS).looseness).toBe(-1)
+    play(s, 40, { enter: true }, HS)           // now plays every hand
+    expect(readHeroStyle(s, HS).looseness).toBe(0)
+  })
+
+  it('and the loose read is not handed over until the hero has played that way for a while', () => {
+    const s = createHeroStyleState()
+    play(s, 600, {}, HS)
+    play(s, 60, { enter: true }, HS)
+    expect(readHeroStyle(s, HS).looseness).toBeLessThan(0.5)   // playing EVERY hand for 60 hands earns under half a read
+    play(s, 300, { enter: true }, HS)
+    expect(readHeroStyle(s, HS).looseness).toBe(1)
+  })
+
+  it('the same holds in the other direction: loose history, then tight', () => {
+    const s = createHeroStyleState()
+    play(s, 600, { enter: true }, HS)
+    expect(readHeroStyle(s, HS).looseness).toBe(1)
+    play(s, 60, {}, HS)
+    expect(readHeroStyle(s, HS).looseness).toBe(0)
+  })
+
+  /** One hand in five played (20%: inside the normal band), the rest folded. */
+  const cycle = (s: HeroStyleState, n: number, hand: Hand) => {
+    for (let i = 0; i < n; i++) { play(s, 1, { ...hand, enter: true }, HS); play(s, 4, {}, HS) }
+  }
+
+  it('a hero whose shown bets were all strong is read as an honest bettor', () => {
+    const s = createHeroStyleState()
+    cycle(s, 60, { bets: 3, checks: 7, shown: 'strong' })
+    const r = readHeroStyle(s, HS)
+    expect(r.looseness).toBe(0)
+    expect(r.shownWeakShare).toBe(0)
+    expect(r.betLean).toBeCloseTo(-HS.shownWeight, 6)
+  })
+
+  it('that read is dropped while the hero\'s recent betting points the other way', () => {
+    const s = createHeroStyleState()
+    cycle(s, 60, { bets: 3, checks: 7, shown: 'strong' })
+    cycle(s, 12, { bets: 4 })                  // now bets every action, no showdowns
+    expect(readHeroStyle(s, HS).betLean).toBeGreaterThanOrEqual(0)
+  })
+
+  it('and while the hero has just started playing far more hands', () => {
+    const s = createHeroStyleState()
+    cycle(s, 60, { bets: 3, checks: 7, shown: 'strong' })
+    play(s, 40, { enter: true, bets: 3, checks: 7 }, HS)   // every hand, same betting rate
+    expect(readHeroStyle(s, HS).betLean).toBe(0)
+  })
+
+  it('a hero who shows down nothing but air after betting is read as a bluffer', () => {
+    const s = createHeroStyleState()
+    cycle(s, 60, { bets: 3, checks: 7, shown: 'weak' })
+    expect(readHeroStyle(s, HS).betLean).toBeCloseTo(HS.shownWeight, 6)
+  })
+
+  it('a normal mix of shown hands is no read at all', () => {
+    const s = createHeroStyleState()
+    for (let i = 0; i < 30; i++) { cycle(s, 1, { bets: 3, checks: 7, shown: 'strong' }); cycle(s, 1, { bets: 3, checks: 7, shown: 'weak' }) }
+    expect(readHeroStyle(s, HS).betLean).toBe(0)
+  })
+})

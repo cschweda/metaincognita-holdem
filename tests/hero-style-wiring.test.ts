@@ -1,0 +1,71 @@
+/**
+ * The live table must feed the hero-style tracker and hand its read to the
+ * bots. There is no unit harness for the table page, so this pins the wiring
+ * at source level (the style probe pins the behaviour).
+ */
+import { describe, it, expect } from 'vitest'
+import { readFileSync } from 'fs'
+
+const page = readFileSync('app/pages/index.vue', 'utf-8')
+const fn = (name: string) => {
+  const i = page.indexOf(`function ${name}(`)
+  expect(i, `${name} exists`).toBeGreaterThan(-1)
+  return page.slice(i, page.indexOf('\n}\n', i))
+}
+
+describe('the hero\'s style is tracked at the live table', () => {
+  it('every hero action is noted, before the engine acts on it', () => {
+    for (const [name, type, handler] of [['heroFold', 'fold', 'handleFold'], ['heroCheck', 'check', 'handleCheck'], ['heroCall', 'call', 'handleCall'], ['heroRaise', 'raise', 'handleRaise']] as const) {
+      const body = fn(name)
+      const note = body.indexOf(`noteHeroStyle('${type}')`)
+      expect(note, `${name} notes a ${type}`).toBeGreaterThan(-1)
+      expect(note, `${name} notes it before engine.${handler}`).toBeLessThan(body.indexOf(`engine.${handler}(`))
+    }
+  })
+  it('a raise that is really a call (betting closed) is noted as a call, not a raise', () => {
+    const body = fn('heroRaise')
+    expect(body.indexOf('heroCall(); return')).toBeGreaterThan(-1)
+    expect(body.indexOf('heroCall(); return')).toBeLessThan(body.indexOf('noteHeroStyle('))
+  })
+  it('nothing is noted when it is not the hero\'s turn', () => {
+    for (const name of ['heroFold', 'heroCheck', 'heroCall', 'heroRaise']) {
+      const body = fn(name)
+      expect(body.indexOf('if (!gs.heroTurn.value) return')).toBeLessThan(body.indexOf('noteHeroStyle('))
+    }
+  })
+  it('the preflop raise count comes from the hand log, as the coach reads it', () => {
+    expect(fn('noteHeroStyle')).toMatch(/preflopRaisesBefore: street === 'preflop'\s*\?\s*readPreflopSituation\(/)
+  })
+  it('the hand is closed with what the hero showed, and only at a real showdown', () => {
+    expect(page).toMatch(/finishHeroStyleHand\(heroStyle, heroAtShowdown \? \(heroStrong \? 'strong' : 'weak'\) : null, config\.strategy\.heroStyle\)/)
+    expect(page).toMatch(/const heroAtShowdown = !heroState\.folded && othersAtShowdown > 0/)
+  })
+  it('a new session starts a new read', () => {
+    expect(page).toMatch(/heroProfileStore\.reset\(\)\s*\n\s*heroStyle = createHeroStyleState\(\)/)
+  })
+})
+
+describe('the read reaches the bots', () => {
+  it('only while the hero is in the hand', () => {
+    const i = page.indexOf('if (!heroInHand) heroProfile = undefined')
+    expect(i).toBeGreaterThan(-1)
+    const after = page.slice(i, i + 900)
+    expect(after).toMatch(/else \{\s*const style = currentHeroStyleRead\(\)/)
+  })
+  it('scaled for the table size', () => {
+    expect(page).toMatch(/tableScale\(settings\.value\?\.playerCount \?\? 8, config\.strategy\.heroStyle\.perSeatScale\)/)
+  })
+  it('the hero is told how the table reads them, refreshed when a hand ends and cleared for a new session', () => {
+    expect(page).toMatch(/heroImage\.value = describeHeroImage\(currentHeroStyleRead\(\)\)/)
+    expect(page).toMatch(/heroStyle = createHeroStyleState\(\)\s*\n\s*heroImage\.value = null/)
+    expect(page).toMatch(/<UTooltip v-if="heroImage"/)
+  })
+  it('and applies only to a bet the hero made', () => {
+    expect(page).toMatch(/facingHeroBet: lastAggressor\?\.id === 0/)
+    const bot = readFileSync('app/utils/botDecision.ts', 'utf-8')
+    expect(bot).toMatch(/ctx\.facingHeroBet === true/)
+  })
+  it('with the nemesis book on, a bot acts on it only as far as it knows the hero', () => {
+    expect(page).toMatch(/readStrength: settings\.value\?\.nemesisEnabled \? nemesisStore\.familiarityFor\(botConfig\.name\) : undefined/)
+  })
+})
