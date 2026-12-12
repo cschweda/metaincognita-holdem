@@ -34,7 +34,16 @@ describe('the hero\'s style is tracked at the live table', () => {
     }
   })
   it('the preflop raise count comes from the hand log, as the coach reads it', () => {
-    expect(fn('noteHeroStyle')).toMatch(/preflopRaisesBefore: street === 'preflop'\s*\?\s*readPreflopSituation\(/)
+    expect(fn('noteHeroStyle')).toMatch(/const situation = street === 'preflop'\s*\?\s*readPreflopSituation\(/)
+    expect(fn('noteHeroStyle')).toMatch(/preflopRaisesBefore: situation\?\.raises,/)
+  })
+  it('a first-in chance on the cutoff or button is marked, and aged by the configured half-lives', () => {
+    // folded to the hero: no raise and no limper in front
+    expect(fn('noteHeroStyle')).toMatch(/firstInLate: street === 'preflop' && situation\?\.raises === 0 && situation\.limpers === 0 && heroInStealSeat\(\),\s*\}, config\.strategy\.heroStyle\)/)
+    expect(page).toMatch(/return isStealSeat\(positions\.value\[0\], gs\.playerStates\.value\.filter\(p => !p\.eliminated\)\.length\)/)
+  })
+  it('a timeout on the hero\'s turn is noted as the fold it is', () => {
+    expect(page).toMatch(/if \(gs\.waitingForHero\.value && !heroState\.folded\) noteHeroStyle\('fold'\)\s*\n\s*gs\.waitingForHero\.value = false/)
   })
   it('the hand is closed with what the hero showed, and only at a real showdown', () => {
     expect(page).toMatch(/finishHeroStyleHand\(heroStyle, heroAtShowdown \? \(heroStrong \? 'strong' : 'weak'\) : null, config\.strategy\.heroStyle\)/)
@@ -50,7 +59,7 @@ describe('the read reaches the bots', () => {
     const i = page.indexOf('if (!heroInHand) heroProfile = undefined')
     expect(i).toBeGreaterThan(-1)
     const after = page.slice(i, i + 900)
-    expect(after).toMatch(/else \{\s*const style = currentHeroStyleRead\(\)/)
+    expect(after).toMatch(/else \{\s*const style = styleForHand\(currentHeroStyleRead\(\), heroInStealSeat\(\), config\.strategy\.heroStyle\)/)
   })
   it('scaled for the table size', () => {
     expect(page).toMatch(/tableScale\(settings\.value\?\.playerCount \?\? 8, config\.strategy\.heroStyle\.perSeatScale\)/)

@@ -6,7 +6,7 @@ import { describe, it, expect } from 'vitest'
 import config from '../holdem.config'
 import {
   createHeroStyleState, noteHeroStyleAction, finishHeroStyleHand, readHeroStyle,
-  leanFromBand, agree, tableScale,
+  leanFromBand, agree, tableScale, isStealSeat, styleForHand, describeHeroImage, NO_STYLE_READ,
   type HeroStyleConfig, type HeroStyleState,
 } from '../app/utils/heroStyle'
 
@@ -20,10 +20,15 @@ const CFG: HeroStyleConfig = {
   minThreeBetChances: 10,
   minPostflopActions: 20,
   minShownBets: 5,
+  minStealChances: 10,
+  stealHalfLifeChances: 1e9,
+  fastStealHalfLifeChances: 1e9,
   vpip: { tightFull: 0.10, tight: 0.16, loose: 0.25, looseFull: 0.40 },
   threeBet: { tightFull: 0.01, tight: 0.04, loose: 0.10, looseFull: 0.20 },
   postflopAgg: { tightFull: 0.05, tight: 0.15, loose: 0.45, looseFull: 0.75 },
   shownWeak: { tightFull: 0.10, tight: 0.25, loose: 0.60, looseFull: 0.80 },
+  steal: { tightFull: 0, tight: 0, loose: 0.60, looseFull: 0.85 },
+  stealNormal: 0.40,
   shownWeight: 0.6,
 }
 
@@ -131,7 +136,8 @@ describe('bands', () => {
 describe('the read', () => {
   it('is neutral with no sample', () => {
     const r = readHeroStyle(createHeroStyleState(), CFG)
-    expect(r).toEqual({ looseness: 0, reraiseLean: 0, betLean: 0, vpip: null, threeBetRate: null, postflopAggression: null, shownWeakShare: null })
+    expect(r).toEqual({ looseness: 0, reraiseLean: 0, betLean: 0, stealLean: 0, vpip: null, threeBetRate: null, postflopAggression: null, shownWeakShare: null, stealRate: null })
+    expect(r).toEqual(NO_STYLE_READ)
   })
 
   it('stays neutral below each sample minimum', () => {
@@ -310,5 +316,147 @@ describe('decay and the two horizons (shipped config)', () => {
     const s = createHeroStyleState()
     for (let i = 0; i < 30; i++) { cycle(s, 1, { bets: 3, checks: 7, shown: 'strong' }); cycle(s, 1, { bets: 3, checks: 7, shown: 'weak' }) }
     expect(readHeroStyle(s, HS).betLean).toBe(0)
+  })
+})
+
+describe('stealing: raising first-in from the cutoff and button', () => {
+  const SHIP = config.strategy.heroStyle
+  /** `n` first-in chances in a steal seat, raising `rate` of them, among folded hands elsewhere. */
+  function steals(s: HeroStyleState, n: number, rate: number, cfg: HeroStyleConfig = SHIP, handsBetween = 3) {
+    let acc = 0
+    for (let i = 0; i < n; i++) {
+      acc += rate
+      const raise = acc >= 1
+      if (raise) acc -= 1
+      noteHeroStyleAction(s, { street: 'preflop', type: raise ? 'raise' : 'fold', preflopRaisesBefore: 0, firstInLate: true }, cfg)
+      finishHeroStyleHand(s, null, cfg)
+      for (let k = 0; k < handsBetween; k++) {
+        noteHeroStyleAction(s, { street: 'preflop', type: 'fold', preflopRaisesBefore: 1 }, cfg)
+        finishHeroStyleHand(s, null, cfg)
+      }
+    }
+  }
+
+  it('only the cutoff and button count, and not three-handed or fewer', () => {
+    for (const pos of ['CO', 'BTN', 'D', 'D/BTN']) expect(isStealSeat(pos, 6), pos).toBe(true)
+    for (const pos of ['UTG', 'MP', 'HJ', 'SB', 'BB', 'D/SB', '', undefined]) expect(isStealSeat(pos, 6), String(pos)).toBe(false)
+    expect(isStealSeat('BTN', 4)).toBe(true)
+    expect(isStealSeat('BTN', 3)).toBe(false)
+    expect(isStealSeat('D', 2)).toBe(false)
+  })
+
+  it('a hero who raises every late pot is read as stealing while still reading tight overall', () => {
+    const s = createHeroStyleState()
+    steals(s, 60, 1, SHIP, 7)                    // one hand in eight
+    const r = readHeroStyle(s, SHIP)
+    expect(r.stealRate).toBeCloseTo(1, 5)
+    expect(r.stealLean).toBe(1)
+    expect(r.looseness).toBeLessThan(0)          // 12.5% of hands played: tight for a full table
+  })
+
+  it('normal opening rates give no steal read (measured: 22% to 49% for every profile)', () => {
+    for (const rate of [0.2, 0.33, 0.49, 0.6]) {
+      const s = createHeroStyleState()
+      steals(s, 80, rate)
+      expect(readHeroStyle(s, SHIP).stealLean, `rate ${rate}`).toBe(0)
+    }
+  })
+
+  it('never reads tighter than normal: there is no tight side', () => {
+    const s = createHeroStyleState()
+    steals(s, 80, 0)
+    const r = readHeroStyle(s, SHIP)
+    expect(r.stealRate).toBe(0)
+    expect(r.stealLean).toBe(0)
+  })
+
+  it('needs its sample', () => {
+    const s = createHeroStyleState()
+    steals(s, 3, 1)
+    expect(readHeroStyle(s, SHIP).stealLean).toBe(0)
+    expect(readHeroStyle(s, SHIP).stealRate).toBeNull()
+  })
+
+  it('ages per chance, so hands in other seats do not wear the sample away', () => {
+    const a = createHeroStyleState(); steals(a, 40, 1, SHIP, 0)
+    const b = createHeroStyleState(); steals(b, 40, 1, SHIP, 12)
+    expect(b.fast.stealChances).toBeCloseTo(a.fast.stealChances, 9)
+    expect(b.slow.stealChances).toBeCloseTo(a.slow.stealChances, 9)
+    expect(readHeroStyle(b, SHIP).stealLean).toBe(1)
+  })
+
+  it('is dropped once the hero stops: both horizons must agree', () => {
+    const s = createHeroStyleState()
+    steals(s, 80, 1)
+    expect(readHeroStyle(s, SHIP).stealLean).toBe(1)
+    steals(s, 12, 0.3)
+    expect(readHeroStyle(s, SHIP).stealLean).toBe(0)
+  })
+
+  it('applies to the answer to the hero\'s open only, in a steal seat only', () => {
+    const tightStealer = { ...NO_STYLE_READ, looseness: -0.8, stealLean: 1, stealRate: 0.95, reraiseLean: -0.5, betLean: 0.3 }
+    const inSeat = styleForHand(tightStealer, true, SHIP)
+    expect(inSeat.openLooseness).toBe(1)
+    // hands played, the 3-bet read and the bet read are what they were
+    expect(inSeat).toEqual({ ...tightStealer, openLooseness: 1 })
+    expect(styleForHand(tightStealer, false, SHIP)).toBe(tightStealer)
+  })
+  it('a tight hero who does not steal keeps the tight read on the button', () => {
+    for (const rate of [0, 0.2, 0.33, SHIP.stealNormal]) {
+      const r = { ...NO_STYLE_READ, looseness: -0.8, stealLean: 0, stealRate: rate }
+      expect(styleForHand(r, true, SHIP), `rate ${rate}`).toBe(r)
+    }
+  })
+  it('the tight read fades between the normal rate and the band, with no step', () => {
+    const at = (rate: number) => styleForHand({ ...NO_STYLE_READ, looseness: -1, stealLean: 0, stealRate: rate }, true, SHIP).openLooseness ?? -1
+    const mid = (SHIP.stealNormal + SHIP.steal.loose) / 2
+    expect(at(mid)).toBeCloseTo(-0.5, 9)
+    expect(at(SHIP.steal.loose)).toBeCloseTo(0, 9)
+    let last = -1
+    for (let r = SHIP.stealNormal; r <= 1.0001; r += 0.01) {
+      const stealLean = Math.max(0, Math.min(1, (r - SHIP.steal.loose) / (SHIP.steal.looseFull - SHIP.steal.loose)))
+      const v = styleForHand({ ...NO_STYLE_READ, looseness: -1, stealLean, stealRate: r }, true, SHIP).openLooseness ?? -1
+      expect(v, `rate ${r.toFixed(2)}`).toBeGreaterThanOrEqual(last - 1e-9)
+      expect(v - last, `no jump at ${r.toFixed(2)}`).toBeLessThan(0.08)
+      last = v
+    }
+    expect(last).toBe(1)
+  })
+  it('a hero already read looser than their stealing is left alone, and no sample means no change', () => {
+    const looser = { ...NO_STYLE_READ, looseness: 0.9, stealLean: 0.4, stealRate: 0.7 }
+    expect(styleForHand(looser, true, SHIP)).toBe(looser)
+    const noSample = { ...NO_STYLE_READ, looseness: -0.8 }
+    expect(styleForHand(noSample, true, SHIP)).toBe(noSample)
+  })
+
+  it('is told to the hero', () => {
+    const img = describeHeroImage({ ...NO_STYLE_READ, stealLean: 1, stealRate: 0.92 })
+    expect(img?.label).toBe('Steals a lot')
+    expect(img?.lines.join(' ')).toMatch(/late position \(92%\)/)
+  })
+})
+
+describe('the short horizon and the showdown decay (review notes)', () => {
+  const SHIP = config.strategy.heroStyle
+  it('the short horizon needs fastSampleShare of each minimum, no less', () => {
+    // 3-bet chances: minimum 12, share 0.4 → the short horizon needs 4.8
+    const s = createHeroStyleState()
+    s.slow.threeBetChances = 40; s.slow.threeBets = 0
+    s.fast.threeBetChances = SHIP.minThreeBetChances * SHIP.fastSampleShare - 0.1; s.fast.threeBets = 0
+    expect(readHeroStyle(s, SHIP).reraiseLean).toBe(0)
+    s.fast.threeBetChances = SHIP.minThreeBetChances * SHIP.fastSampleShare
+    expect(readHeroStyle(s, SHIP).reraiseLean).toBe(-1)
+    // and the long horizon needs the whole minimum
+    s.slow.threeBetChances = SHIP.minThreeBetChances - 0.1
+    expect(readHeroStyle(s, SHIP).reraiseLean).toBe(0)
+  })
+  it('shown hands halve over showdownHalfLifeHands', () => {
+    const s = createHeroStyleState()
+    noteHeroStyleAction(s, { street: 'flop', type: 'raise' })
+    finishHeroStyleHand(s, 'weak', SHIP)
+    const start = s.shownWeak
+    for (let i = 0; i < SHIP.showdownHalfLifeHands; i++) finishHeroStyleHand(s, null, SHIP)
+    expect(s.shownWeak / start).toBeCloseTo(0.5, 6)
+    expect(s.shownStrong).toBe(0)
   })
 })
