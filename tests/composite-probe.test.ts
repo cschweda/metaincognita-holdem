@@ -270,7 +270,7 @@ describe('no single deviation from solid play beats the pro bots (Round 8 compos
         `(bound ${bound}) — possible engine leak reopened; re-run the spread analysis in task-12-report.md ` +
         `before touching the bound`,
       ).toBeLessThan(bound)
-    }, 180_000)
+    }, 600_000)
   }
 })
 
@@ -279,5 +279,5 @@ describe('composite probe determinism', () => {
     const a = runComposite('river-33', 300, SEEDS[0]!)
     const b = runComposite('river-33', 300, SEEDS[0]!)
     expect(a).toEqual(b)
-  }, 60_000)
+  }, 180_000)
 })

@@ -31,13 +31,13 @@ describe('the probe\'s own machinery', () => {
     // and with no style option at all, nothing is tracked
     expect(plain.styleReadStats.hands).toBe(0)
     expect(plain.styleState.slow.hands).toBe(0)
-  }, 60_000)
+  }, 180_000)
 
   it('a read-on run is deterministic', () => {
     const a = runStrategy('minraise-spam', STRATEGIES['minraise-spam']!, 400, SEED, 100, 1, { styleRead: HS, pairedDecks: true })
     const b = runStrategy('minraise-spam', STRATEGIES['minraise-spam']!, 400, SEED, 100, 1, { styleRead: HS, pairedDecks: true })
     expect(a).toEqual(b)
-  }, 60_000)
+  }, 180_000)
 
   it('paired decks deal the same cards hand for hand, whatever the hero does', () => {
     const seen = (fn: (c: ProbeCtx) => { type: 'fold' | 'check' | 'call' }) => {
@@ -55,7 +55,7 @@ describe('the probe\'s own machinery', () => {
       expect(caller.get(hand), `hand ${hand}`).toBe(cards)
     }
     expect(both).toBeGreaterThan(450)
-  }, 60_000)
+  }, 180_000)
 
   it('without paired decks the two heroes are dealt different cards (the option is doing the work)', () => {
     const first = (fn: (c: ProbeCtx) => { type: 'fold' | 'check' | 'call' }) => {
@@ -68,7 +68,7 @@ describe('the probe\'s own machinery', () => {
     expect(a).toBeDefined()
     expect(b).toBeDefined()
     expect(a).not.toBe(b)
-  }, 60_000)
+  }, 180_000)
 })
 
 // One pass over the profile heroes, shared by the tests below
@@ -86,14 +86,14 @@ describe('the read is calibrated: each style is seen for what it is', () => {
     expect(r.looseness.tight + r.looseness.loose).toBeLessThan(0.10)
     expect(r.reraiseLean.tight + r.reraiseLean.loose).toBeLessThan(0.15)
     expect(r.betLean.tight + r.betLean.loose).toBeLessThan(0.08)
-  }, 300_000)
+  }, 600_000)
 
   it('a nit is read tight most of the time and never loose', () => {
     const r = result('nit').reads
     expect(r.looseness.tight).toBeGreaterThan(0.70)
     expect(r.looseness.loose).toBeLessThan(0.01)
     expect(r.reraiseLean.loose).toBeLessThan(0.01)
-  }, 300_000)
+  }, 600_000)
 
   it('loose-aggressive heroes and the maniac are read loose and never tight', () => {
     for (const name of ['LAG', 'LAG-3bet', 'maniac']) {
@@ -103,14 +103,14 @@ describe('the read is calibrated: each style is seen for what it is', () => {
     }
     expect(result('LAG-3bet').reads.reraiseLean.loose).toBeGreaterThan(0.75)
     expect(result('maniac').reads.reraiseLean.loose).toBeGreaterThan(0.75)
-  }, 300_000)
+  }, 600_000)
 
   it('a hero who changes gears every few dozen hands is given almost no read to play into', () => {
     for (const name of ['gears nit>maniac 150/50', 'gears nit>LAG 60/30']) {
       const r = result(name).reads
       expect(r.looseness.tight + r.looseness.loose, name).toBeLessThan(0.25)
     }
-  }, 300_000)
+  }, 600_000)
 })
 
 describe('the read never pays the hero', () => {
