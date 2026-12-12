@@ -14,6 +14,8 @@ export type CoachMode = 'before' | 'after' | 'off'
 export interface CoachReviewEntry extends DecisionReview {
   street: string
   reasoning: string
+  /** The same verdict in dollars whatever unit the table shows: what is saved with the hand. */
+  saved: DecisionReview
 }
 
 const props = defineProps<{

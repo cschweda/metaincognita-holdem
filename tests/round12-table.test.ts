@@ -6,7 +6,7 @@
  */
 import { describe, it, expect } from 'vitest'
 import { readFileSync } from 'fs'
-import { calculateSidePots, awardPots, uncalledBet } from '../app/utils/sidePots'
+import { calculateSidePots, awardPots, uncalledBet, showdownOutcome } from '../app/utils/sidePots'
 import { mulberry32 } from '../app/utils/rng'
 import type { Card } from '../app/utils/cards'
 
@@ -49,24 +49,89 @@ describe('a split pot is read from the hands, not from the amounts', () => {
     expect(potWinners[0]!.winnerId).toBe(1)
   })
 
-  it('both table pages decide a split from tiedIds, and the banner says so', () => {
+  it('who won is decided in one place, and the page uses it for the banner, the saved result and tilt', () => {
     const page = src('app/pages/index.vue')
-    expect(page).toMatch(/const sharers = biggest && biggest\.tiedIds\.length > 1 \? biggest\.tiedIds : \[\]/)
-    expect(page).toMatch(/gs\.heroWonHand\.value = sharers\.includes\(0\)/)
-    expect(page).not.toMatch(/awardList\.filter\(a => a\.amount === maxAward\)/)
-    expect(src('app/pages/replay.vue')).toMatch(/if \(biggest && biggest\.tiedIds\.includes\(0\)\) winnerId = 0/)
-    // The replay's profit is the hero's share, not the whole pot
+    expect(page).toMatch(/const outcome = showdownOutcome\(awards, potWinners, pid => gs\.playerStates\.value\[pid\]\?\.name\)/)
+    expect(page).toMatch(/gs\.heroWonHand\.value = outcome\.paid\.includes\(0\)/)
+    expect(page).toMatch(/splitSharers\.value = outcome\.sharers/)
+    expect(page).toMatch(/const heroWon = winnerId === 0 \|\| \(handAwards\.value\[0\] \?\? 0\) > 0/)
+    expect(page).toMatch(/const won = p\.id === winnerId \|\| \(handAwards\.value\[p\.id\] \?\? 0\) > 0/)
+    expect(page).toMatch(/:hero-split="splitSharers\.includes\(0\)"/)
+    expect(page).not.toMatch(/maxAward/)
+    // Each player paid is marked and shown their own part, not the whole pot
+    expect(page).toMatch(/won: handAwards\.value\[p\.id\]/)
+    expect(src('app/components/StatsPanel.vue')).toMatch(/\+\$\{\{ sp\.won \?\? winAmount \?\? 0 \}\}/)
+    expect(src('app/components/StatsPanel.vue')).toMatch(/heroWon \? \(heroSplit \? 'SPLIT POT' : \(heroNetProfit \?\? 0\) < 0 \? 'YOU WON A POT' : 'YOU WIN'\)/)
+    // The replay page: the hero's share, not the whole pot
     expect(src('app/pages/replay.vue')).toMatch(/heroAward = awards\.get\(0\) \?\? 0/)
     expect(src('app/pages/replay.vue')).toMatch(/\? heroAward - gs\.heroTotalWagered\.value/)
-    // The saved hand and the bots' tilt agree with the banner
-    expect(page).toMatch(/const heroWon = winnerId === 0 \|\| splitSharers\.value\.includes\(0\)/)
-    expect(page).toMatch(/const won = p\.id === winnerId \|\| splitSharers\.value\.includes\(p\.id\)/)
-    expect(src('app/components/StatsPanel.vue')).toMatch(/winnerName\?\.startsWith\('Split:'\) \? 'SPLIT POT' : 'YOU WIN'/)
-    // Each sharer is marked and shown their own part, not the whole pot
-    expect(page).toMatch(/splitSharers\.value\.includes\(p\.id\)/)
-    expect(page).toMatch(/won: handAwards\.value\[p\.id\]/)
-    expect(page).toMatch(/handAwards\.value = Object\.fromEntries\(awards\)/)
-    expect(src('app/components/StatsPanel.vue')).toMatch(/\+\$\{\{ sp\.won \?\? winAmount \?\? 0 \}\}/)
+  })
+})
+
+describe('showdownOutcome: who won, as the table says it', () => {
+  const names = ['You', 'Ann', 'Bob', 'Cy']
+  const nameOf = (id: number) => names[id]
+  const run = (awards: [number, number][], pots: { potAmount: number; tiedIds: number[] }[]) =>
+    showdownOutcome(new Map(awards), pots, nameOf)
+
+  it('one pot, one winner', () => {
+    expect(run([[1, 40]], [{ potAmount: 40, tiedIds: [1] }])).toEqual({ winnerId: 1, sharers: [], paid: [1], winnerName: 'Ann' })
+  })
+  it('a split with an odd chip is a split for both', () => {
+    const o = run([[1, 3], [0, 2]], [{ potAmount: 5, tiedIds: [1, 0] }])
+    expect(o.sharers).toEqual([1, 0])
+    expect(o.paid.slice().sort()).toEqual([0, 1])
+    expect(o.winnerName).toBe('Split: Ann & You')
+  })
+  it('a short hero who takes the main pot while a bigger side pot goes elsewhere has won, not split', () => {
+    const o = run([[0, 30], [2, 100]], [{ potAmount: 30, tiedIds: [0] }, { potAmount: 100, tiedIds: [2] }])
+    expect(o.paid).toContain(0)
+    expect(o.sharers).toEqual([])
+    expect(o.winnerId).toBe(2)
+    expect(o.winnerName).toBe('Bob')
+  })
+  it('the hero wins the small pot and two bots tie for the big one: paid, and not one of the sharers', () => {
+    // the case the review found: banner said YOU LOSE, the record said won, the title said split
+    const o = run([[0, 30], [1, 50], [2, 50]], [{ potAmount: 30, tiedIds: [0] }, { potAmount: 100, tiedIds: [1, 2] }])
+    expect(o.paid).toContain(0)                 // → heroWonHand, the saved result
+    expect(o.sharers).toEqual([1, 2])           // → the hero is not shown SPLIT POT
+    expect(o.sharers).not.toContain(0)
+    expect(o.winnerName).toBe('Split: Ann & Bob')
+  })
+  it('a bot that wins only the main pot is paid: it has not lost a big pot', () => {
+    const o = run([[3, 30], [1, 200]], [{ potAmount: 30, tiedIds: [3] }, { potAmount: 200, tiedIds: [1] }])
+    expect(o.paid).toEqual([3, 1])
+  })
+  it('a hero who is paid nothing has not won', () => {
+    expect(run([[1, 40]], [{ potAmount: 40, tiedIds: [1] }]).paid).not.toContain(0)
+    expect(run([[0, 0], [1, 40]], [{ potAmount: 40, tiedIds: [1] }]).paid).not.toContain(0)
+  })
+  it('nobody paid is nobody', () => {
+    expect(run([], [])).toEqual({ winnerId: -1, sharers: [], paid: [], winnerName: 'Unknown' })
+  })
+  it('agrees with awardPots on random hands: every seat paid is in "paid", every sharer ties the biggest pot', () => {
+    const rng = mulberry32(77)
+    const deck: Card[] = []
+    for (const s of Object.values(SUITS)) for (let r = 2; r <= 14; r++) deck.push({ rank: r, suit: s })
+    for (let n = 0; n < 1500; n++) {
+      for (let i = deck.length - 1; i > 0; i--) { const j = Math.floor(rng() * (i + 1)); [deck[i], deck[j]] = [deck[j]!, deck[i]!] }
+      const count = 2 + Math.floor(rng() * 5)
+      const contributors = Array.from({ length: count }, (_, id) => ({
+        id, totalInvested: 1 + Math.floor(rng() * 60), folded: rng() < 0.3, holeCards: [deck[id * 2]!, deck[id * 2 + 1]!] as [Card, Card],
+      }))
+      contributors[0]!.folded = false
+      const liveMax = Math.max(...contributors.filter(p => !p.folded).map(p => p.totalInvested))
+      for (const p of contributors) if (p.folded) p.totalInvested = Math.min(p.totalInvested, liveMax)
+      const back = uncalledBet(contributors)
+      if (back) contributors.find(p => p.id === back.id)!.totalInvested -= back.amount
+      const { awards, potWinners } = awardPots(calculateSidePots(contributors), contributors, deck.slice(30, 35), 0)
+      const o = showdownOutcome(awards, potWinners, id => `P${id}`)
+      expect(o.paid.slice().sort()).toEqual([...awards].filter(([, a]) => a > 0).map(([id]) => id).sort())
+      for (const id of o.paid) expect(contributors[id]!.folded, `hand ${n}`).toBe(false)
+      for (const id of o.sharers) expect(o.paid).toContain(id)
+      if (o.sharers.length) expect(o.winnerName.startsWith('Split: ')).toBe(true)
+      else expect(o.winnerName).toBe(`P${o.winnerId}`)
+    }
   })
 })
 

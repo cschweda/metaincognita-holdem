@@ -35,6 +35,8 @@ export interface HandRecord {
   bb?: number
   buttonSeat?: number    // 0-based seat index of the button (else read from the position labels)
   handId?: string        // digits only: a ready-made unique hand number for the export
+  // What the coach said about each of the hero's decisions (utils/handReview.ts); absent with the coach off
+  coach?: import('~/utils/handReview').CoachNote[]
 }
 
 export interface SessionData {

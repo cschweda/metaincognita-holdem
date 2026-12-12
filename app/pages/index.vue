@@ -15,11 +15,11 @@ import type { GameSettings } from '~/components/SetupScreen.vue'
 import { decideBotAction, applyTilt, updateTilt, decayTilt, createTiltState, effectiveTiltSeverity } from '~/utils/botDecision'
 import { parseHeroHandRecord, actedInLine } from '~/utils/heroRecord'
 import { bestHand, HAND_RANK_NAMES, describeHand } from '~/utils/handAnalysis'
-import { calculateSidePots, awardPots } from '~/utils/sidePots'
+import { calculateSidePots, awardPots, showdownOutcome } from '~/utils/sidePots'
 import { actsLastPostflop } from '~/utils/bettingEngine'
 import { recordedBotSpec } from '~/utils/botConfig'
 import type { HeroProfile } from '~/utils/botDecision'
-import { createHeroStyleState, noteHeroStyleAction, finishHeroStyleHand, readHeroStyle, tableScale, describeHeroImage } from '~/utils/heroStyle'
+import { createHeroStyleState, noteHeroStyleAction, finishHeroStyleHand, readHeroStyle, tableScale, describeHeroImage, isStealSeat, styleForHand } from '~/utils/heroStyle'
 import type { HeroImage } from '~/utils/heroStyle'
 import { readPreflopSituation } from '~/utils/coach'
 import { displayCard } from '~/utils/cards'
@@ -144,6 +144,9 @@ function handleTimeout() {
   // bot is still in). Dropping it made every chip in that pot disappear —
   // the bots' as well as the hero's — and left the hand out of the record.
   if (heroState && gs.dealt.value && gs.street.value !== 'showdown') {
+    // The fold the timeout makes for the hero is a fold like any other to the
+    // style read, when it was the hero's turn (it can be a passed 3-bet chance)
+    if (gs.waitingForHero.value && !heroState.folded) noteHeroStyle('fold')
     gs.waitingForHero.value = false
     if (!heroState.folded) {
       heroState.folded = true
@@ -229,7 +232,9 @@ const showdownPlayers = computed(() => {
       cards: p.holeCards!.map(c => displayCard(c)).join(' '),
       hand: gs.visibleCommunity.value.length >= 3 ? describeHand(p.holeCards!, gs.visibleCommunity.value) : '',
       isHero: p.isHero,
-      isWinner: p.name === gs.handWinnerName.value || (p.isHero && gs.heroWonHand.value) || splitSharers.value.includes(p.id),
+      // Anyone paid from any pot is marked, so a tied or separate side pot shows too
+      isWinner: (p.isHero && gs.heroWonHand.value) || (handAwards.value[p.id] ?? 0) > 0
+        || (Object.keys(handAwards.value).length === 0 && p.name === gs.handWinnerName.value),
       // What this seat was paid: each sharer of a split sees their own part
       won: handAwards.value[p.id],
     }))
@@ -358,7 +363,7 @@ const engine = useGameEngine({
     // samples are in. With the nemesis book on, a bot acts on it only as far
     // as it knows the hero, like every other read.
     else {
-      const style = currentHeroStyleRead()
+      const style = styleForHand(currentHeroStyleRead(), heroInStealSeat(), config.strategy.heroStyle)
       heroProfile = heroProfile
         ? { ...heroProfile, style }
         : {
@@ -585,13 +590,19 @@ function noteHeroStyle(type: 'fold' | 'check' | 'call' | 'raise') {
   const street = gs.street.value
   const hero = gs.hero.value
   if (!hero || (street !== 'preflop' && street !== 'flop' && street !== 'turn' && street !== 'river')) return
+  const situation = street === 'preflop'
+    ? readPreflopSituation(gs.handActionLog.value, gs.playerStates.value.map(p => p.name), hero.name)
+    : undefined
   noteHeroStyleAction(heroStyle, {
     street,
     type,
-    preflopRaisesBefore: street === 'preflop'
-      ? readPreflopSituation(gs.handActionLog.value, gs.playerStates.value.map(p => p.name), hero.name).raises
-      : undefined,
-  })
+    preflopRaisesBefore: situation?.raises,
+    firstInLate: street === 'preflop' && situation?.raises === 0 && situation.limpers === 0 && heroInStealSeat(),
+  }, config.strategy.heroStyle)
+}
+// The hero is on the cutoff or the button at a table of four or more
+function heroInStealSeat(): boolean {
+  return isStealSeat(positions.value[0], gs.playerStates.value.filter(p => !p.eliminated).length)
 }
 
 function heroFold() {
@@ -798,38 +809,17 @@ function endHand() {
       gs.dealerSeat.value,
     )
 
-    // Apply chip awards and detect splits
-    let maxAward = 0
-    const awardList: { pid: number; amount: number }[] = []
+    // Pay the pots, then say who won (utils/sidePots.ts: showdownOutcome)
     handAwards.value = Object.fromEntries(awards)
-    for (const [pid, amount] of awards) {
-      gs.playerStates.value[pid].chips += amount
-      awardList.push({ pid, amount })
-      if (amount > maxAward) {
-        maxAward = amount
-        winnerId = pid
-      }
-    }
-    // A split is a pot with more than one winner, read from the hands and
-    // not from the amounts: with an odd chip the shares differ ($5 between
-    // two is $3 and $2), and comparing amounts called that a win for one
-    // player and "YOU LOSE ... wins on kicker" for the other. The pot that
-    // decides the banner is the biggest one.
-    const biggest = potWinners.reduce<typeof potWinners[number] | undefined>((a, b) => (!a || b.potAmount > a.potAmount ? b : a), undefined)
-    const sharers = biggest && biggest.tiedIds.length > 1 ? biggest.tiedIds : []
-    splitSharers.value = sharers
-    if (sharers.length > 1) {
-      const names = sharers.map(pid => gs.playerStates.value[pid]?.name).filter(Boolean)
-      gs.handWinnerName.value = `Split: ${names.join(' & ')}`
-      gs.handWinnerId.value = sharers[0]!
-      gs.heroWonHand.value = sharers.includes(0)
-      gs.heroWinAmount.value = gs.pot.value
-    } else {
-      gs.heroWonHand.value = winnerId === 0
-      gs.heroWinAmount.value = gs.pot.value
-      gs.handWinnerId.value = winnerId
-      gs.handWinnerName.value = gs.playerStates.value[winnerId]?.name || 'Unknown'
-    }
+    for (const [pid, amount] of awards) gs.playerStates.value[pid].chips += amount
+    const outcome = showdownOutcome(awards, potWinners, pid => gs.playerStates.value[pid]?.name)
+    winnerId = outcome.winnerId
+    splitSharers.value = outcome.sharers
+    gs.handWinnerName.value = outcome.winnerName
+    gs.handWinnerId.value = outcome.sharers[0] ?? outcome.winnerId
+    // The hero has won if any pot came their way, shared or not
+    gs.heroWonHand.value = outcome.paid.includes(0)
+    gs.heroWinAmount.value = gs.pot.value
   }
 
   heroHandNet.value = (gs.playerStates.value[0]?.chips ?? 0) - heroStackAtDeal
@@ -841,7 +831,8 @@ function endHand() {
   const nonFoldedCount = gs.playerStates.value.filter(pl => !pl.folded && !pl.eliminated).length
   for (const p of gs.playerStates.value) {
     if (p.isHero || p.eliminated) continue
-    const won = p.id === winnerId || splitSharers.value.includes(p.id)
+    // Paid from any pot is a win, as it is for the hero and on the result card
+    const won = p.id === winnerId || (handAwards.value[p.id] ?? 0) > 0
     const chipsAtStart = startingStack.value
     const lostBigPot = !won && !p.folded && gs.pot.value > chipsAtStart * config.tilt.bigLossThreshold
     const participated = gs.handActionLog.value.some(a =>
@@ -904,7 +895,7 @@ function endHand() {
   // Record hand for session stats
   if (heroState) {
     // A shared pot is a win for everyone who shares it, whoever got the odd chip
-    const heroWon = winnerId === 0 || splitSharers.value.includes(0)
+    const heroWon = winnerId === 0 || (handAwards.value[0] ?? 0) > 0
     const holeStr = heroState.holeCards ? heroState.holeCards.map(c => displayCard(c)).join(' ') : ''
     const boardStr = gs.visibleCommunity.value.map(c => displayCard(c)).join(' ')
 
@@ -921,6 +912,10 @@ function endHand() {
       players: recordedPlayers(),
       winnerName: gs.handWinnerName.value,
       ...handMeta(),
+      // The coach's verdict on each decision, for the hand review
+      ...(coach.reviews.value.length
+        ? { coach: coach.reviews.value.map(r => ({ street: r.street, grade: r.grade, played: r.saved.played, advised: r.saved.advised, text: r.saved.text })) }
+        : {}),
     }, heroState.chips)
   }
 
@@ -990,6 +985,7 @@ watch(() => gs.waitingForHero.value, (isHeroTurn) => {
 //   &stop=showdown         stop at a showdown the hero is part of
 //   &seed=7                seed Math.random, so the same URL gives the same table
 //   &hero=nit|maniac       play a style instead of the coach's advice
+//   &then=review&open=12   afterwards, open the hand review (on hand 12)
 // Compiled out of the production build (`import.meta.dev`).
 if (import.meta.dev) {
   const q = new URLSearchParams(location.search)
@@ -1016,7 +1012,13 @@ if (import.meta.dev) {
     const ticker = setInterval(() => {
       if (phase.value !== 'table') return
       const warm = session.value.handsPlayed >= demoHands
-      const finish = () => { fast = false; clearInterval(ticker) }
+      // &then=review opens the hand review once the hands are played
+      const finish = () => {
+        fast = false
+        clearInterval(ticker)
+        const then = q.get('then')
+        if (then === 'review') navigateTo(q.get('open') ? `/replay-hand?n=${q.get('open')}` : '/replay-hand')
+      }
       if (gs.street.value === 'showdown') {
         if (warm && stopAt === 'showdown' && gs.hero.value && !gs.hero.value.folded && gs.activePlayers.value.length > 1) return finish()
         if (canDealNext()) dealNewHand()
@@ -1546,6 +1548,21 @@ if (import.meta.dev) {
               </span>
               <kbd class="hidden sm:inline rounded bg-black/25 px-1.5 py-0.5 text-[0.65rem] font-semibold">A</kbd>
             </button>
+            <!-- The hand just played, street by street, on the review page -->
+            <NuxtLink
+              v-if="gs.street.value === 'showdown' && session.handsPlayed > 0"
+              :to="`/replay-hand?n=${session.handsPlayed}`"
+              class="flex items-center gap-2 self-center rounded-lg border border-gray-600 bg-gray-800/80 px-3 py-2 text-sm font-semibold text-gray-200 hover:border-gray-400"
+              data-testid="review-hand"
+            >
+              <UIcon name="i-lucide-list-tree" class="size-4" />
+              <span class="text-left leading-tight">
+                Review hand
+                <span v-if="coach.reviews.value.length" class="hidden sm:block text-[0.7rem] font-normal text-gray-400">
+                  {{ coach.reviews.value.filter(r => r.grade === 'match').length }} of {{ coach.reviews.value.length }} decisions with the coach
+                </span>
+              </span>
+            </NuxtLink>
             <UButton
               v-if="careerMode && !gs.heroBusted.value && (!gs.dealt.value || gs.street.value === 'showdown')"
               variant="outline"
@@ -1587,6 +1604,7 @@ if (import.meta.dev) {
             :hero-wagered="gs.heroTotalWagered.value"
             :hero-net-profit="heroHandNet"
             :winner-name="gs.handWinnerName.value"
+            :hero-split="splitSharers.includes(0)"
             :winner-cards="gs.handWinnerId.value >= 0 && gs.playerStates.value[gs.handWinnerId.value]?.holeCards ? gs.playerStates.value[gs.handWinnerId.value].holeCards!.map(c => displayCard(c)).join(' ') : ''"
             :winner-hand="gs.handWinnerId.value >= 0 && gs.playerStates.value[gs.handWinnerId.value]?.holeCards && gs.visibleCommunity.value.length >= 3 ? describeHand(gs.playerStates.value[gs.handWinnerId.value].holeCards!, gs.visibleCommunity.value) : ''"
             :showdown-players="showdownPlayers"
@@ -1618,7 +1636,7 @@ if (import.meta.dev) {
         <span>&middot;</span>
         <NuxtLink to="/analysis" class="hover:text-gray-400 transition-colors">Bot Analysis</NuxtLink>
         <span>&middot;</span>
-        <NuxtLink to="/replay-hand" class="hover:text-gray-400 transition-colors">Hand Replay</NuxtLink>
+        <NuxtLink to="/replay-hand" class="hover:text-gray-400 transition-colors">Hand Review</NuxtLink>
         <span>&middot;</span>
         <a href="https://github.com/cschweda/metaincognita-holdem" target="_blank" rel="noopener" class="hover:text-gray-400 transition-colors flex items-center gap-1">
           <svg class="w-3.5 h-3.5" viewBox="0 0 24 24" fill="currentColor"><path d="M12 0C5.37 0 0 5.37 0 12c0 5.31 3.435 9.795 8.205 11.385.6.105.825-.255.825-.57 0-.285-.015-1.23-.015-2.235-3.015.555-3.795-.735-4.035-1.41-.135-.345-.72-1.41-1.23-1.695-.42-.225-1.02-.78-.015-.795.945-.015 1.62.87 1.845 1.23 1.08 1.815 2.805 1.305 3.495.99.105-.78.42-1.305.765-1.605-2.67-.3-5.46-1.335-5.46-5.925 0-1.305.465-2.385 1.23-3.225-.12-.3-.54-1.53.12-3.18 0 0 1.005-.315 3.3 1.23.96-.27 1.98-.405 3-.405s2.04.135 3 .405c2.295-1.56 3.3-1.23 3.3-1.23.66 1.65.24 2.88.12 3.18.765.84 1.23 1.905 1.23 3.225 0 4.605-2.805 5.625-5.475 5.925.435.375.81 1.095.81 2.22 0 1.605-.015 2.895-.015 3.3 0 .315.225.69.825.57A12.02 12.02 0 0024 12c0-6.63-5.37-12-12-12z"/></svg>

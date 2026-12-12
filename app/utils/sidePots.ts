@@ -153,3 +153,41 @@ export function awardPots(
 
   return { awards, potWinners }
 }
+
+export interface ShowdownOutcome {
+  /** The seat paid the most (the first such seat when amounts are equal); −1 when nobody was paid. */
+  winnerId: number
+  /** Seats that tie for the biggest pot; empty when one seat takes it. */
+  sharers: number[]
+  /** Every seat paid from any pot. */
+  paid: number[]
+  /** "Name", or "Split: A & B" when the biggest pot is shared. */
+  winnerName: string
+}
+
+/**
+ * Who won, as the table should say it. A split is read from who shares the
+ * biggest pot, never from the amounts (an odd chip makes equal shares
+ * unequal). A seat paid from any pot has won something: a short stack that
+ * takes the main pot while a bigger side pot goes elsewhere did not lose.
+ */
+export function showdownOutcome(
+  awards: ReadonlyMap<number, number>,
+  potWinners: readonly { potAmount: number; tiedIds: number[] }[],
+  nameOf: (id: number) => string | undefined,
+): ShowdownOutcome {
+  let winnerId = -1
+  let most = 0
+  const paid: number[] = []
+  for (const [pid, amount] of awards) {
+    if (amount > 0) paid.push(pid)
+    if (amount > most) { most = amount; winnerId = pid }
+  }
+  let biggest: { potAmount: number; tiedIds: number[] } | undefined
+  for (const w of potWinners) if (!biggest || w.potAmount > biggest.potAmount) biggest = w
+  const sharers = biggest && biggest.tiedIds.length > 1 ? [...biggest.tiedIds] : []
+  const winnerName = sharers.length > 1
+    ? `Split: ${sharers.map(nameOf).filter(Boolean).join(' & ')}`
+    : nameOf(winnerId) || 'Unknown'
+  return { winnerId, sharers, paid, winnerName }
+}

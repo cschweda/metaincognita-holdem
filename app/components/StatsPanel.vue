@@ -43,6 +43,7 @@ const props = defineProps<{
   winAmount?: number
   heroWagered?: number
   heroNetProfit?: number
+  heroSplit?: boolean   // the hero shares the biggest pot
   winnerName?: string
   winnerCards?: string
   winnerHand?: string
@@ -268,7 +269,7 @@ function isInRange(hands: string[]): boolean {
               :class="heroWon ? 'bg-green-600/30 border border-green-500/30' : heroFolded ? 'bg-gray-700/30 border border-gray-600/30' : 'bg-red-600/20 border border-red-500/20'"
             >
               <div class="text-lg font-bold" :class="heroWon ? 'text-green-400' : heroFolded ? 'text-gray-400' : 'text-red-400'">
-                {{ heroWon ? (winnerName?.startsWith('Split:') ? 'SPLIT POT' : 'YOU WIN') : heroFolded ? 'YOU FOLDED' : 'YOU LOSE' }}
+                {{ heroWon ? (heroSplit ? 'SPLIT POT' : (heroNetProfit ?? 0) < 0 ? 'YOU WON A POT' : 'YOU WIN') : heroFolded ? 'YOU FOLDED' : 'YOU LOSE' }}
               </div>
             </div>
 
