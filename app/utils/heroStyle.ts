@@ -230,8 +230,11 @@ export function readHeroStyle(s: HeroStyleState, cfg: HeroStyleConfig, scale = 1
   // After the flop, what the hero shows down outranks how often they bet:
   // frequency can be padded with free checks, cards shown cannot. Shown
   // hands are too rare for a short horizon, so the showdown read is trusted
-  // only while the hero's recent play (how often they bet, how many hands
-  // they enter) does not point the other way.
+  // only while the hero's recent play does not point the other way: how
+  // often they bet lately, or how many hands they enter. One exception: a
+  // hero who is tight before the flop on both horizons and shows bluffs
+  // after it has not changed gear, that is simply their game, and the shown
+  // hands stand.
   const freqLean = lean(slow.postflopAggression, fast.postflopAggression, cfg.postflopAgg)
   const shown = s.shownStrong + s.shownWeak
   const shownWeakShare = shown >= cfg.minShownBets ? s.shownWeak / shown : null
@@ -240,8 +243,22 @@ export function readHeroStyle(s: HeroStyleState, cfg: HeroStyleConfig, scale = 1
     const shownLean = leanFromBand(shownWeakShare, cfg.shownWeak)
     const recentBets = fast.postflopAggression === null ? 0 : leanFromBand(fast.postflopAggression, cfg.postflopAgg)
     const recentHands = fast.vpip === null ? 0 : leanFromBand(fast.vpip, vpipBand)
-    const trusted = shownLean * recentBets < 0 || shownLean * recentHands < 0 ? 0 : shownLean
-    betLean = clamp((1 - cfg.shownWeight) * freqLean + cfg.shownWeight * trusted, -1, 1)
+    const longHands = slow.vpip === null ? 0 : leanFromBand(slow.vpip, vpipBand)
+    // Honest bets shown, and now playing many hands: always out of date.
+    // Bluffs shown, and now playing few: out of date only if "few" is new
+    // (the long horizon does not say tight as well).
+    const handsDisagree = shownLean * recentHands < 0
+    const alwaysTight = shownLean > 0 && recentHands < 0 && longHands < 0
+    const stale = shownLean * recentBets < 0 || (handsDisagree && !alwaysTight)
+    if (!stale) {
+      betLean = clamp((1 - cfg.shownWeight) * freqLean + cfg.shownWeight * shownLean, -1, 1)
+    } else {
+      // The shown hands are out of date. What is left is how often the hero
+      // bets, at its own weight. It may say "bets a lot" (the hero who
+      // banked an honest image and now fires at everything must not keep
+      // the credit); it may not say "honest" against shown bluffs.
+      betLean = shownLean > 0 && freqLean < 0 ? 0 : clamp((1 - cfg.shownWeight) * freqLean, -1, 1)
+    }
   }
 
   return { looseness, reraiseLean, betLean, stealLean, stealRate: slow.stealRate, vpip: slow.vpip, threeBetRate: slow.threeBetRate, postflopAggression: slow.postflopAggression, shownWeakShare }
@@ -283,25 +300,71 @@ export interface HeroImage {
 
 const pct = (x: number | null) => (x === null ? '' : ` (${Math.round(x * 100)}%)`)
 
+/** How the bots combine the parts of the read (strategy.heroStyle): what the words have to agree with. */
+export interface ImageBlend {
+  /** Facing a 3-bet: this share is the 3-bet read, the rest is hands played. */
+  reraiseFromThreeBet: number
+  /** Facing a bet: the bet read plus this much of hands played. */
+  betFromLooseness: number
+}
+
 /**
  * The read in words, for the hero: how the table sees them and what the bots
  * do about it. Null while there is no read. It says only what the hero's own
  * play has shown, so it gives away nothing about the bots' cards.
+ *
+ * Each line states what the bots actually do. They act on blends (a bet is
+ * judged on the bet read plus part of hands played; a 3-bet on the 3-bet
+ * read plus part of hands played), so a line gives the net effect, and says
+ * so when one part of the read is outweighed by another. `players` is the
+ * number at the table: the steal read is only used with four or more.
  */
-export function describeHeroImage(r: HeroStyleRead): HeroImage | null {
+export function describeHeroImage(r: HeroStyleRead, blend: ImageBlend = { reraiseFromThreeBet: 0.6, betFromLooseness: 0.5 }, players = 8): HeroImage | null {
   const lines: string[] = []
-  if (r.looseness < 0) lines.push(`You play few hands${pct(r.vpip)}: your raises are called with fewer hands.`)
-  if (r.looseness > 0) lines.push(`You play a lot of hands${pct(r.vpip)}: your raises are called and re-raised with more.`)
-  if (r.reraiseLean < 0) lines.push(`You rarely 3-bet${pct(r.threeBetRate)}: your 3-bets are given credit.`)
-  if (r.reraiseLean > 0) lines.push(`You 3-bet often${pct(r.threeBetRate)}: your 3-bets are continued against more.`)
-  if (r.stealLean > 0) lines.push(`You raise most pots folded to you in late position${pct(r.stealRate)}: those raises are defended against more.`)
-  if (r.betLean < 0) lines.push('Your bets have meant a hand: they are called less.')
-  if (r.betLean > 0) lines.push('Your bets have often been light: they are called more.')
+  const few = r.looseness < 0
+  const many = r.looseness > 0
+  const net3 = blend.reraiseFromThreeBet * r.reraiseLean + (1 - blend.reraiseFromThreeBet) * r.looseness
+  const netBet = clamp(r.betLean + blend.betFromLooseness * r.looseness, -1, 1)
+  const steals = r.stealLean > 0 && players >= 4
+
+  if (few) lines.push(`You play few hands${pct(r.vpip)}: your raises are called with fewer hands.`)
+  if (many) lines.push(`You play a lot of hands${pct(r.vpip)}: your raises are called and re-raised with more.`)
+
+  if (r.reraiseLean < 0) {
+    lines.push(net3 < 0
+      ? `You rarely 3-bet${pct(r.threeBetRate)}: your 3-bets are given credit.`
+      : `You rarely 3-bet${pct(r.threeBetRate)}, but you play so many hands that your 3-bets get no extra credit.`)
+  }
+  if (r.reraiseLean > 0) {
+    lines.push(net3 > 0
+      ? `You 3-bet often${pct(r.threeBetRate)}: your 3-bets are continued against more.`
+      : `You 3-bet often${pct(r.threeBetRate)}, but you play so few hands that your 3-bets are still given credit.`)
+  }
+
+  if (steals) lines.push(`You raise most pots folded to you in late position${pct(r.stealRate)}: those raises are defended against more${few ? ', whatever you do elsewhere' : ''}.`)
+
+  // The bet read: from the hands shown when there are enough of them, else from how often the hero bets
+  const fromShown = r.shownWeakShare !== null
+  if (r.betLean < 0) {
+    const what = fromShown ? 'Your bets have meant a hand' : `You rarely bet or raise after the flop${pct(r.postflopAggression)}`
+    lines.push(netBet < 0
+      ? `${what}: ${fromShown ? 'they are' : 'when you do, it is'} called less.`
+      : `${what}, but you play so many hands that ${fromShown ? 'they are' : 'your bets are'} not called any less.`)
+  } else if (r.betLean > 0) {
+    const what = fromShown ? 'Your bets have often been light' : `You bet and raise a lot after the flop${pct(r.postflopAggression)}`
+    lines.push(netBet > 0
+      ? `${what}: ${fromShown ? 'they are' : 'your bets are'} called more.`
+      : `${what}, but you play so few hands that ${fromShown ? 'they are' : 'your bets are'} not called any more.`)
+  } else if (netBet < 0) {
+    lines.push('Playing so few hands, your bets after the flop are called a little less too.')
+  } else if (netBet > 0) {
+    lines.push('Playing so many hands, your bets after the flop are called a little more too.')
+  }
   if (lines.length === 0) return null
-  const label = r.looseness < 0 ? 'Tight'
-    : r.looseness > 0 ? 'Loose'
-      : r.betLean < 0 ? 'Honest bets'
-        : r.betLean > 0 ? 'Light bets'
+  const label = few ? (steals ? 'Tight, steals a lot' : 'Tight')
+    : many ? 'Loose'
+      : r.betLean < 0 ? (fromShown ? 'Honest bets' : 'Rare bets')
+        : r.betLean > 0 ? (fromShown ? 'Light bets' : 'Bets a lot')
           : r.reraiseLean < 0 ? 'Rare 3-bets'
             : r.reraiseLean > 0 ? 'Frequent 3-bets' : 'Steals a lot'
   return { label, lines }

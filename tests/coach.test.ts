@@ -121,9 +121,9 @@ describe('the mix says how firm the advice is', () => {
     expect(coachAdvice(a, ctx({ preflop: pre() })).mix).toEqual([{ action: 'RAISE', pct: 100 }])
   })
   it('a hand on a boundary splits, and always adds up to 100', () => {
-    // Chen 6 on the button is a raise; one point weaker is a call
-    const a = analyzeHand(H('Ks', 'Td'), [], 'preflop', 5, 'BTN', 2, mulberry32(1), 3, { bb: 2, heroChips: 200 })
-    const adv = coachAdvice(a, ctx({ preflop: pre() }))
+    // Chen 6 on the cutoff is a raise; one point weaker is a call
+    const a = analyzeHand(H('Ks', 'Td'), [], 'preflop', 5, 'CO', 2, mulberry32(1), 3, { bb: 2, heroChips: 200 })
+    const adv = coachAdvice(a, ctx({ preflop: pre(), position: 'CO' }))
     expect(adv.mix.length).toBeGreaterThan(1)
     expect(adv.mix[0]!.action).toBe(adv.action)
     expect(adv.mix.reduce((n, m) => n + m.pct, 0)).toBe(100)

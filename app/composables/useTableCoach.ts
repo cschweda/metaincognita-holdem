@@ -11,6 +11,7 @@ import { computeObservedStats, emptyObservedStats, type RecordedHandLike } from 
 import { readOpponent, pickFocusOpponent, raisesFacedThisStreet, FOCUS_REASON_LABEL } from '~/utils/opponentRead'
 import { coachAdvice, gradeDecision, readPreflopSituation, spotSeed, type CoachAdvice, type HeroDecision } from '~/utils/coach'
 import { mulberry32 } from '~/utils/rng'
+import { handPercentile } from '~/utils/ranges'
 import type { useGameState } from '~/composables/useGameState'
 import type { CoachMode, CoachReviewEntry } from '~/components/CoachCard.vue'
 import type { OpponentEntry } from '~/components/OpponentCard.vue'
@@ -132,6 +133,7 @@ export function useTableCoach(o: {
       raisesFaced: raisesFaced.value,
       opponent: target,
       opponentsInHand: Math.max(gs.activePlayers.value.length - 1, 0),
+      handPct: gs.heroHoleCards.value ? handPercentile(gs.heroHoleCards.value as [Card, Card]) : undefined,
       fmt: o.fmt,
     })
   })

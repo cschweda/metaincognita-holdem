@@ -580,9 +580,16 @@ const raiseAmount = ref(0)
 
 // The hero's style as the table sees it: what the bots' style read is built from
 let heroStyle = createHeroStyleState()
+// Players still at the table. The preflop bands and the steal seats both go
+// by it: a career table that has shrunk from six to three is a three-handed
+// game, and three-handed play measured against a six-handed band read "loose".
+function seatsInPlay() {
+  const live = gs.playerStates.value.filter(p => !p.eliminated).length
+  return live >= 2 ? live : (settings.value?.playerCount ?? 8)
+}
 function currentHeroStyleRead() {
   return readHeroStyle(heroStyle, config.strategy.heroStyle,
-    tableScale(settings.value?.playerCount ?? 8, config.strategy.heroStyle.perSeatScale))
+    tableScale(seatsInPlay(), config.strategy.heroStyle.perSeatScale))
 }
 // The same read in words, for the status line; refreshed when a hand ends
 const heroImage = ref<HeroImage | null>(null)
@@ -884,7 +891,7 @@ function endHand() {
     }
     heroProfileStore.finalizeHandSizing(heroAtShowdown ? { shown: true, strong: heroStrong } : null)
     finishHeroStyleHand(heroStyle, heroAtShowdown ? (heroStrong ? 'strong' : 'weak') : null, config.strategy.heroStyle)
-    heroImage.value = describeHeroImage(currentHeroStyleRead())
+    heroImage.value = describeHeroImage(currentHeroStyleRead(), config.strategy.heroStyle, seatsInPlay())
     if (heroAtShowdown && heroPendingSizings.length > 0) {
       const avg = heroPendingSizings.reduce((sum, x) => sum + x, 0) / heroPendingSizings.length
       nemesisStore.recordSizing(avg, heroStrong)
@@ -933,6 +940,9 @@ function handleRebuy() {
   if (!freeRebuyAllowed(careerMode.value, config.session.rebuyEnabled)) return
   engine.cleanup()
   engine.resetTableReads() // a new table is a new read
+  // ...in both directions: the table's read of the hero starts again too
+  heroStyle = createHeroStyleState()
+  heroImage.value = null
   initSession(settings.value!.stakeLevel, settings.value!.playerCount, startingStack.value)
   coach.startSession()
   gs.playerStates.value = []
