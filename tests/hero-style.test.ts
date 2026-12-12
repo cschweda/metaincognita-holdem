@@ -306,6 +306,33 @@ describe('decay and the two horizons (shipped config)', () => {
     expect(readHeroStyle(s, HS).betLean).toBe(0)
   })
 
+  it('tight before the flop on both horizons, bluffs shown after it: that is the hero\'s game, and the shown hands stand', () => {
+    // The follow-up audit: more proof of light betting used to WEAKEN this read (1.0, then 0.4 from the 12th shown hand)
+    const s = createHeroStyleState()
+    for (let i = 0; i < 50; i++) { play(s, 1, { enter: true, bets: 6, checks: 1, shown: 'weak' }, HS); play(s, 9, {}, HS) }
+    const r = readHeroStyle(s, HS)
+    expect(r.looseness).toBeLessThan(0)
+    expect(r.shownWeakShare).toBe(1)
+    expect(r.betLean).toBeGreaterThanOrEqual(HS.shownWeight)
+  })
+  it('bluffs shown, and lately tight where the long horizon is not: out of date', () => {
+    const s = createHeroStyleState()
+    play(s, 80, { enter: true, bets: 6, checks: 1, shown: 'weak' }, HS)   // a maniac's history
+    play(s, 90, {}, HS)                                                   // then folds everything
+    const r = readHeroStyle(s, HS)
+    // the short horizon says tight, the long one does not yet: a change of gear
+    expect(leanFromBand(s.fast.voluntary / s.fast.hands, HS.vpip)).toBeLessThan(0)
+    expect(leanFromBand(s.slow.voluntary / s.slow.hands, HS.vpip)).toBeGreaterThanOrEqual(0)
+    expect(r.betLean).toBeLessThan(HS.shownWeight)
+  })
+  it('bluffs shown by a hero who almost never bets: the two disagree, so no read, and never "honest"', () => {
+    const s = createHeroStyleState()
+    cycle(s, 60, { bets: 1, checks: 12, shown: 'weak' })
+    const r = readHeroStyle(s, HS)
+    expect(r.shownWeakShare).toBe(1)
+    expect(r.betLean).toBeGreaterThanOrEqual(0)
+  })
+
   it('a hero who shows down nothing but air after betting is read as a bluffer', () => {
     const s = createHeroStyleState()
     cycle(s, 60, { bets: 3, checks: 7, shown: 'weak' })
@@ -458,5 +485,76 @@ describe('the short horizon and the showdown decay (review notes)', () => {
     for (let i = 0; i < SHIP.showdownHalfLifeHands; i++) finishHeroStyleHand(s, null, SHIP)
     expect(s.shownWeak / start).toBeCloseTo(0.5, 6)
     expect(s.shownStrong).toBe(0)
+  })
+})
+
+describe('the image text says what the bots do', () => {
+  const BLEND = { reraiseFromThreeBet: config.strategy.heroStyle.reraiseFromThreeBet, betFromLooseness: config.strategy.heroStyle.betFromLooseness }
+  const img = (o: Partial<typeof NO_STYLE_READ>, players = 8) => describeHeroImage({ ...NO_STYLE_READ, ...o }, BLEND, players)
+  const text = (o: Partial<typeof NO_STYLE_READ>, players = 8) => (img(o, players)?.lines ?? []).join(' ')
+
+  it('the blend weights are the ones the bots use', () => {
+    expect(BLEND).toEqual({ reraiseFromThreeBet: 0.6, betFromLooseness: 0.5 })
+  })
+  it('a tight hero with no bet read is told their bets are called less too (the bots fold more to them)', () => {
+    expect(text({ looseness: -0.6, vpip: 0.1 })).toMatch(/your bets after the flop are called a little less too/)
+    expect(text({ looseness: 0.6, vpip: 0.5 })).toMatch(/your bets after the flop are called a little more too/)
+  })
+  it('light bets outweighed by a tight image are not "called more"', () => {
+    const t = text({ looseness: -1, betLean: 0.4, shownWeakShare: 0.8, vpip: 0.08 })
+    expect(t).toMatch(/Your bets have often been light, but you play so few hands that they are not called any more/)
+    expect(t).not.toMatch(/they are called more\./)
+  })
+  it('honest bets outweighed by a loose image are not "called less"', () => {
+    const t = text({ looseness: 1, betLean: -0.4, shownWeakShare: 0.1, vpip: 0.6 })
+    expect(t).toMatch(/but you play so many hands that they are not called any less/)
+  })
+  it('frequent 3-bets from a tight hero still get credit, and the text says so', () => {
+    const t = text({ looseness: -1, reraiseLean: 0.3, vpip: 0.08, threeBetRate: 0.12 })
+    expect(t).toMatch(/You 3-bet often \(12%\), but you play so few hands that your 3-bets are still given credit/)
+  })
+  it('every line agrees in direction with the blend the bots act on', () => {
+    for (const looseness of [-1, -0.5, 0, 0.5, 1]) for (const betLean of [-1, -0.4, 0, 0.4, 1]) for (const reraiseLean of [-1, -0.3, 0, 0.3, 1]) {
+      const t = text({ looseness, betLean, reraiseLean, shownWeakShare: 0.5 })
+      const netBet = Math.max(-1, Math.min(1, betLean + BLEND.betFromLooseness * looseness))
+      const net3 = BLEND.reraiseFromThreeBet * reraiseLean + (1 - BLEND.reraiseFromThreeBet) * looseness
+      const where = `loose ${looseness} bet ${betLean} 3bet ${reraiseLean}`
+      if (netBet <= 0) expect(t, where).not.toMatch(/(they are|your bets are) called more\.|called a little more/)
+      if (netBet >= 0) expect(t, where).not.toMatch(/(they are|it is) called less\.|called a little less/)
+      if (net3 <= 0) expect(t, where).not.toMatch(/continued against more/)
+      if (net3 >= 0) expect(t, where).not.toMatch(/3-bets are (still )?given credit/)
+    }
+  })
+  it('a hero who has shown no hands is not told "your bets have meant a hand"', () => {
+    // check and call only: the read is from how rarely they bet, and says that
+    const t = text({ betLean: -1, postflopAggression: 0, shownWeakShare: null })
+    expect(t).toMatch(/You rarely bet or raise after the flop \(0%\): when you do, it is called less\./)
+    expect(t).not.toMatch(/have meant a hand/)
+    expect(img({ betLean: -1, postflopAggression: 0, shownWeakShare: null })!.label).toBe('Rare bets')
+    expect(img({ betLean: 1, postflopAggression: 0.7, shownWeakShare: null })!.label).toBe('Bets a lot')
+    expect(img({ betLean: -1, shownWeakShare: 0.1 })!.label).toBe('Honest bets')
+  })
+  it('the steal line is shown only where the read is used: four players or more', () => {
+    const o = { stealLean: 1, stealRate: 0.92 }
+    expect(text(o, 6)).toMatch(/late position \(92%\)/)
+    expect(img(o, 3)).toBeNull()
+    expect(img(o, 2)).toBeNull()
+  })
+  it('a tight hero who steals is not labelled just "Tight"', () => {
+    const i = img({ looseness: -0.8, vpip: 0.1, stealLean: 1, stealRate: 1 })!
+    expect(i.label).toBe('Tight, steals a lot')
+    expect(i.lines.join(' ')).toMatch(/defended against more, whatever you do elsewhere/)
+    expect(img({ looseness: -0.8, vpip: 0.1, stealLean: 1, stealRate: 1 }, 3)!.label).toBe('Tight')
+  })
+})
+
+describe('the bands follow the table as it shrinks', () => {
+  it('the same play is "loose" six-handed and normal three-handed', () => {
+    const s = createHeroStyleState()
+    for (let i = 0; i < 200; i++) play(s, 1, { enter: i % 20 < 9 }, config.strategy.heroStyle)   // 45% of hands
+    const six = readHeroStyle(s, config.strategy.heroStyle, tableScale(6, config.strategy.heroStyle.perSeatScale))
+    const three = readHeroStyle(s, config.strategy.heroStyle, tableScale(3, config.strategy.heroStyle.perSeatScale))
+    expect(six.looseness).toBeGreaterThan(0.5)
+    expect(three.looseness).toBeLessThan(six.looseness - 0.4)
   })
 })

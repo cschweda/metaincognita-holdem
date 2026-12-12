@@ -8,7 +8,7 @@
  */
 import { describe, it, expect } from 'vitest'
 import { ref, computed, watch } from 'vue'
-import { readFileSync } from 'node:fs'
+import { readFileSync, readdirSync } from 'node:fs'
 import { analyzeHand } from '../app/utils/handAnalysis'
 import { coachAdvice, spotSeed, type CoachContext } from '../app/utils/coach'
 import { readOpponent } from '../app/utils/opponentRead'
@@ -191,9 +191,25 @@ describe('7. stored hand records are untrusted', () => {
 
 describe('9. the page declares its language, a main landmark and a heading', () => {
   it('lang, <main>, <h1>', () => {
-    expect(readFileSync('nuxt.config.ts', 'utf-8')).toContain("htmlAttrs: { lang: 'en' }")
+    expect(readFileSync('nuxt.config.ts', 'utf-8')).toMatch(/htmlAttrs: \{ lang: 'en', class: 'dark' \}/)
     expect(readFileSync('app/layouts/default.vue', 'utf-8')).toMatch(/<main\s+class="app-main/)
     expect(readFileSync('app/pages/index.vue', 'utf-8')).toMatch(/<h1 class="font-semibold text-white">/)
+  })
+})
+
+describe('one theme: the pages are drawn for a dark background only', () => {
+  // Round 13 follow-up: with the colour mode left to the device, a light-mode
+  // device got white text on the green primary buttons (2.2:1)
+  it('the colour mode is fixed to dark and nothing offers to change it', () => {
+    const cfg = readFileSync('nuxt.config.ts', 'utf-8')
+    expect(cfg).toMatch(/ui: \{ colorMode: false \}/)
+    expect(cfg).toMatch(/class: 'dark'/)
+    for (const f of readdirSync('app/pages')) {
+      const page = readFileSync(`app/pages/${f}`, 'utf-8')
+      expect(page, f).not.toMatch(/UColorModeButton|useColorMode/)
+      // no page relies on a light variant either
+      expect(page, f).not.toMatch(/\bdark:/)
+    }
   })
 })
 

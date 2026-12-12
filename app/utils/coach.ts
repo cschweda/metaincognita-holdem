@@ -88,6 +88,12 @@ export interface CoachContext {
    * putting chips in (bet and raised = 1, re-raised and raised again = 2).
    */
   raisesFaced?: number
+  /**
+   * Preflop: where the hero's two cards rank among all starting hands
+   * (ranges.ts handPercentile: 0.005 for aces, 1 for seven-deuce). Needed for
+   * the short-stack and all-in rules; without it those rules are skipped.
+   */
+  handPct?: number
   /** Formats a chip amount for the text (dollars by default). */
   fmt?: (n: number) => string
 }
@@ -109,6 +115,9 @@ export interface CoachAdvice {
 
 const dollars = (n: number) => (Number.isInteger(n) ? `$${n}` : `$${n.toFixed(2)}`)
 const LATE = ['BTN', 'CO', 'D', 'D/SB', 'D/BTN']
+const BUTTON = ['BTN', 'D', 'D/BTN']
+/** Chen score from which a hand is raised, not limped, when folded to on the button. */
+const BUTTON_STEAL_CHEN = 4
 
 /** Raise sizes land on whole chips at $1/$2 and up, on quarter-chips at the small stakes. */
 function roundChips(n: number, bb: number): number {
@@ -171,6 +180,152 @@ function sizeRaise(ctx: CoachContext, kind: 'value' | 'thin' | 'semi-bluff', fmt
   return { raiseTo, isAllIn, sizing: isAllIn && raiseTo === allInTo && target >= allInTo ? `All-in for ${fmt(allInTo)}.` : sizing }
 }
 
+// ─── Short stacks and all-ins before the flop ──────────────────
+// The ordinary preflop advice ranks the hand (Chen score) and asks what it
+// is worth in an unraised or a raised pot. That is a game with a flop to
+// come. Two spots have no flop to play, and there it advised open-limping
+// 8 big blinds, folding pocket nines to a shove for a third of the pot, and
+// raising to $5 with $6: a short stack, and a call that is for all the chips.
+
+/** Below this many big blinds the hero shoves or folds. The bots' own line (strategy.preflop.pushFoldBB). */
+export const COACH_PUSH_FOLD_BB = 12
+/**
+ * From there up to this many big blinds there is a flop to play only after
+ * raising: no limping in, and a raise is answered all-in or not at all. A
+ * call of 2 or 3 big blinds out of 15 is a fifth of the stack spent to
+ * check and fold most flops. The bots' own band (strategy.preflop.shortStackCeilingBB).
+ */
+export const COACH_SHORT_BAND_BB = 25
+/** Share of hands opened for a raise in that band: button and small blind, cutoff, earlier seats. */
+const BAND_OPEN = { button: 0.35, cutoff: 0.26, early: 0.15 }
+
+const lerpPoints = (pts: readonly (readonly [number, number])[], x: number): number => {
+  if (x <= pts[0]![0]) return pts[0]![1]
+  for (let i = 1; i < pts.length; i++) {
+    const [x1, y1] = pts[i]!
+    if (x <= x1) {
+      const [x0, y0] = pts[i - 1]!
+      return y0 + (y1 - y0) * (x - x0) / (x1 - x0)
+    }
+  }
+  return pts[pts.length - 1]![1]
+}
+
+/** Share of hands a player shoves, by the size of the shove in big blinds: the smaller, the wider. */
+const SHOVE_RANGE = [[1.5, 1], [3, 0.6], [6, 0.4], [9, 0.3], [12, 0.2], [18, 0.13], [25, 0.09]] as const
+/** Share of hands a player opens for an ordinary raise. */
+const OPEN_RANGE = 0.22
+/** Share of hands the hero shoves first in, by stack in big blinds, for the button and small blind, the cutoff, and earlier seats. */
+const FIRST_IN_BUTTON = [[3, 0.6], [6, 0.45], [9, 0.38], [12, 0.3]] as const
+const FIRST_IN_CUTOFF = [[3, 0.45], [6, 0.34], [9, 0.28], [12, 0.22]] as const
+const FIRST_IN_EARLY = [[3, 0.32], [6, 0.22], [9, 0.17], [12, 0.13]] as const
+/** Share of hands the hero shoves over one raise, by stack. */
+const RESHOVE = [[3, 0.24], [6, 0.17], [9, 0.13], [12, 0.1], [18, 0.08], [25, 0.06]] as const
+/**
+ * Equity by where the hand sits against the other player's range: 0 is the
+ * top of their range, 1 its last hand, 2 as far outside it again. Read off
+ * heads-up equities of hands against ranges; flat at both ends on purpose
+ * (aces are better than 75%, but nobody folds them).
+ */
+const EQUITY_BY_RANK = [[0, 75], [0.25, 60], [0.5, 52], [1, 42], [2, 36], [4, 32]] as const
+/** A call for all the chips has to beat its price by this much: the estimate is rough. */
+const CALL_MARGIN = 3
+
+/**
+ * Equity (0 to 100) of a hand at percentile `p` against a range of the best
+ * `width` share of hands. Continuous in both, so there is no stack, price
+ * or hand at which the answer jumps.
+ */
+export function equityVsRangeWidth(p: number, width: number): number {
+  return lerpPoints(EQUITY_BY_RANK, p / Math.max(width, 0.01))
+}
+
+interface ShortSpot { action: CoachAction; reasoning: string; shove: boolean }
+
+/**
+ * The preflop answer when the stack is too short to play a flop, or when
+ * the call is for all the chips or against a shove-sized raise. Null when
+ * neither applies: the ordinary advice stands.
+ */
+function shortOrAllInPreflop(ctx: CoachContext, p: number, raises: number, callers: number, limpers: number, heroRaised: boolean, ordinary: CoachAction): ShortSpot | null {
+  const bb = ctx.bb
+  const stackBB = (ctx.heroChips + ctx.heroBet) / bb
+  const currentBet = ctx.heroBet + ctx.toCall
+  const betBB = currentBet / bb
+  const callsAllIn = ctx.toCall > 0 && ctx.toCall >= ctx.heroChips
+  // The betting is closed to the hero: the raise was a short stack's all-in
+  const shortAllIn = ctx.toCall > 0 && !ctx.canRaise
+  const button = ['BTN', 'D', 'D/BTN', 'D/SB', 'SB'].includes(ctx.position)
+  const cutoff = ctx.position === 'CO'
+  const short = stackBB < COACH_PUSH_FOLD_BB
+  const n = Math.round(stackBB * 10) / 10
+
+  // What a call costs and what it can win, as the equity it needs
+  const call = Math.min(ctx.toCall, ctx.heroChips)
+  const needs = call > 0 ? 100 * call / (ctx.pot + call) : 0
+  // The raiser's range: a shove by its size, an ordinary open by habit. A
+  // player who puts it in over a raise has far fewer hands: with no fold
+  // equity left to them, well under half of what they would shove first in
+  const theirRange = (betBB >= 5 || shortAllIn ? lerpPoints(SHOVE_RANGE, Math.min(betBB, 25)) : OPEN_RANGE) * (raises >= 2 ? 0.4 : 1)
+  // Every further player with chips in is another hand to beat: a share of
+  // a three-way pot is about two-thirds of the heads-up figure, not the same
+  const against = Math.max(1, raises - (heroRaised ? 1 : 0) + callers)
+  const have = equityVsRangeWidth(p, theirRange) * Math.pow(0.65, against - 1)
+  const price = ` The call needs ${needs.toFixed(0)}% and this hand has about ${have.toFixed(0)}% against the hands that play this way.`
+
+  if (raises >= 1 && ctx.toCall > 0) {
+    if (callsAllIn || (shortAllIn && betBB <= 25)) {
+      return have >= needs + CALL_MARGIN
+        ? { action: 'CALL', shove: false, reasoning: `${callsAllIn ? 'The call is for the rest of your stack' : 'The raiser is all-in and nobody can raise again'}, so only the price matters.${price} Call.` }
+        : { action: 'FOLD', shove: false, reasoning: `${callsAllIn ? 'The call is for the rest of your stack' : 'The raiser is all-in and nobody can raise again'}, so only the price matters.${price} Fold.` }
+    }
+    if (short) {
+      // Shove or fold: the chips already in and the raise make the pot worth taking
+      const all = ctx.heroChips
+      const needsAll = 100 * all / (ctx.pot + all)
+      const range = lerpPoints(RESHOVE, stackBB) * (raises >= 2 ? 0.4 : 1)
+      if (p <= range || have >= needsAll + CALL_MARGIN) {
+        return { action: 'RAISE', shove: true, reasoning: `With ${n} big blinds a call leaves nothing to play the flop with: it is all-in or fold, and this hand is good enough to put it in.` }
+      }
+      return { action: 'FOLD', shove: false, reasoning: `With ${n} big blinds a call leaves nothing to play the flop with: it is all-in or fold, and this hand is not good enough to put it in.` }
+    }
+    if (stackBB < COACH_SHORT_BAND_BB && betBB < 5 * (raises >= 2 ? 3 : 1)) {
+      // Short, facing an ordinary raise: calling is the one play that does not work
+      const all = ctx.heroChips
+      const needsAll = 100 * all / (ctx.pot + all)
+      const range = lerpPoints(RESHOVE, stackBB) * (raises >= 2 ? 0.4 : 1)
+      if (ordinary === 'RAISE' || p <= range || have >= needsAll + CALL_MARGIN) {
+        return { action: 'RAISE', shove: true, reasoning: `With ${n} big blinds a call spends too much of the stack to see a flop: against a raise it is all-in or fold, and this hand is good enough to put it in.` }
+      }
+      return { action: 'FOLD', shove: false, reasoning: `With ${n} big blinds a call spends too much of the stack to see a flop: against a raise it is all-in or fold, and this hand is not good enough to put it in.` }
+    }
+    // A deep stack facing a shove-sized open: the price decides a call the hand ranking got wrong
+    if (raises === 1 && callers === 0 && betBB >= 5 && betBB <= 25 && ordinary !== 'RAISE') {
+      return have >= needs + CALL_MARGIN
+        ? { action: 'CALL', shove: false, reasoning: `A raise this size is a short stack's shove, made with many hands.${price} Call.` }
+        : { action: 'FOLD', shove: false, reasoning: `A raise this size is a short stack's shove.${price} Fold.` }
+    }
+    return null
+  }
+
+  if (short && raises === 0) {
+    const range = Math.max(0.06, lerpPoints(button ? FIRST_IN_BUTTON : cutoff ? FIRST_IN_CUTOFF : FIRST_IN_EARLY, stackBB) - 0.04 * limpers)
+    if (p <= range) {
+      return { action: 'RAISE', shove: true, reasoning: `With ${n} big blinds there is no room to raise and fold later: go all-in or fold. From ${button || cutoff ? 'this seat' : 'an early seat'} this hand is in the shoving range.` }
+    }
+    if (ctx.toCall === 0) return { action: 'CHECK', shove: false, reasoning: `With ${n} big blinds this hand is not one to shove, and there is nothing to call: check and see a free flop.` }
+    return { action: 'FOLD', shove: false, reasoning: `With ${n} big blinds there is no room to limp or to raise and fold later: go all-in or fold, and this hand is not in the shoving range from here.` }
+  }
+  if (stackBB < COACH_SHORT_BAND_BB && raises === 0 && ctx.toCall > 0 && ordinary === 'CALL') {
+    // Short, and the ordinary advice is to limp in: raise it or leave it
+    const range = Math.max(0.06, (button ? BAND_OPEN.button : cutoff ? BAND_OPEN.cutoff : BAND_OPEN.early) - 0.04 * limpers)
+    return p <= range
+      ? { action: 'RAISE', shove: false, reasoning: `With ${n} big blinds, limping in spends chips you cannot afford on flops you will mostly miss: raise or fold, and from this seat the hand is worth a raise.` }
+      : { action: 'FOLD', shove: false, reasoning: `With ${n} big blinds, limping in spends chips you cannot afford on flops you will mostly miss: raise or fold, and from this seat the hand is a fold.` }
+  }
+  return null
+}
+
 function describeSituation(ctx: CoachContext, fmt: (n: number) => string): string {
   if (ctx.street !== 'preflop' || !ctx.preflop) return ''
   const p = ctx.preflop
@@ -216,6 +371,14 @@ export function coachAdvice(a: HandAnalysis, ctx: CoachContext): CoachAdvice {
       preflopRaises: ctx.preflop?.raises,
     })
     let { action, reasoning } = base
+    // Folded to the button with a hand worth playing: raise it. Limping
+    // there gives up the blinds and the lead for the price of one raise,
+    // and the coach used to advise it for more hands than it raised.
+    if (preflop && action === 'CALL' && ctx.preflop && ctx.preflop.raises === 0 && ctx.preflop.limpers === 0
+      && BUTTON.includes(ctx.position) && chen >= BUTTON_STEAL_CHEN) {
+      action = 'RAISE'
+      reasoning = 'Folded to you on the button with a playable hand — raise: you can win the blinds now, and you have position if called.'
+    }
     let kind: Decision['kind'] = !preflop && action === 'RAISE' && eq < 55 ? 'semi-bluff' : 'value'
     let note = ''
     const calls = opp && (opp.type === 'station' || opp.type === 'passive') && (ctx.opponentsInHand ?? 1) <= 1
@@ -235,14 +398,21 @@ export function coachAdvice(a: HandAnalysis, ctx: CoachContext): CoachAdvice {
     return { action, reasoning, kind, note }
   }
 
-  const main = decide(equity, a.chenScore)
+  let main = decide(equity, a.chenScore)
+  // Before the flop: a short stack, an all-in call or a shove-sized raise is decided on its own terms
+  const pre = ctx.preflop
+  const shortAt = (p: number, ordinary: CoachAction): ShortSpot | null => preflop && ctx.handPct !== undefined
+    ? shortOrAllInPreflop(ctx, p, pre ? pre.raises : (preflopRaised ? 1 : 0), pre?.callers ?? 0, pre?.limpers ?? 0, pre?.heroRaised ?? false, ordinary)
+    : null
+  const short = shortAt(ctx.handPct ?? 1, main.action)
+  if (short) main = { action: short.action, reasoning: short.reasoning, kind: 'value', note: '' }
   let { action, reasoning, note } = main
 
   // How firm: the same spot six points of equity (one Chen point) either way
   const votes: [CoachAction, number][] = [
     [main.action, 50],
-    [decide(Math.max(0, equity - 6), a.chenScore - 1).action, 25],
-    [decide(Math.min(100, equity + 6), a.chenScore + 1).action, 25],
+    [short ? (shortAt(Math.min(1, ctx.handPct! + 0.05), main.action)?.action ?? main.action) : decide(Math.max(0, equity - 6), a.chenScore - 1).action, 25],
+    [short ? (shortAt(Math.max(0, ctx.handPct! - 0.05), main.action)?.action ?? main.action) : decide(Math.min(100, equity + 6), a.chenScore + 1).action, 25],
   ]
 
   const allInCall = facingBet && ctx.toCall >= ctx.heroChips
@@ -269,6 +439,11 @@ export function coachAdvice(a: HandAnalysis, ctx: CoachContext): CoachAdvice {
     raiseTo = sized.raiseTo
     isAllIn = sized.isAllIn
     sizing = sized.sizing
+    if (short?.shove) {
+      raiseTo = ctx.heroChips + ctx.heroBet
+      isAllIn = true
+      sizing = `All-in for ${fmt(raiseTo)}.`
+    }
     amount = raiseTo
     verb = isAllIn ? 'all-in' : facingBet || preflop ? 'raise to' : 'bet'
   } else if (action === 'CALL') {

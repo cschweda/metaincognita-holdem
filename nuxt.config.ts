@@ -9,6 +9,11 @@ export default defineNuxtConfig({
 
   modules: ['@nuxt/ui', '@pinia/nuxt'],
 
+  // Every page is drawn for a dark background. With the colour mode left to
+  // the device, a light-mode device got the light theme's tokens on top of
+  // it: white text on the green primary buttons, 2.2:1. One theme, always.
+  ui: { colorMode: false },
+
   css: ['~/assets/css/main.css'],
 
   // Embed used icons into the client JS so the static build renders them
@@ -27,7 +32,7 @@ export default defineNuxtConfig({
 
   app: {
     head: {
-      htmlAttrs: { lang: 'en' },
+      htmlAttrs: { lang: 'en', class: 'dark' },
       title: 'No Limit Hold\'em Simulator',
       meta: [
         { name: 'description', content: 'Browser-based No-Limit Texas Hold\'em poker simulator with intelligent bot opponents, real-time hand analysis, and comprehensive stats. Learn poker strategy through practice.' },

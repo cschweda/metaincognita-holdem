@@ -37,6 +37,12 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 - **Nuxt 4.5 → 4.7, Node 22.22.2 → 22.23.4** (`package.json`, `yarn.lock`, `.nvmrc`). Nuxt 4.7 no longer depends on `@nuxt/devtools`, which removes `simple-git` and the last two critical `yarn audit` advisories (236 advisories → 125, none critical). `vitest.config.ts` uses `import.meta.dirname`.
 
 ### Security
+- **Round 14: adversarial audit of the bots and the coach across hero styles** (README Audit Log; `tests/coach-short-stack.test.ts` and extended suites). Eleven findings: eight fixed, two open, one accepted.
+  - **The coach had no short-stack game** and lost 9 to 12 bb/100 under 12 big blinds. It now shoves or folds there, raises or folds up to 25, and judges all-in calls on price: +1.7, +1.9 and −0.2 at 6, 8 and 10 big blinds.
+  - **The coach limped the button**; it now raises a playable hand when folded to there (+26.4 → +31.3 bb/100 at 100 big blinds).
+  - **The showdown read** could be weakened by more proof of light betting; **"Your image"** could say the opposite of what the bots do; the bands ignored a table that had shrunk. All three fixed.
+  - **`yarn audit` reports no advisories** (was 125): patched versions pinned in `resolutions`, `vitest`, `happy-dom` and `@nuxt/ui` upgraded.
+  - **The app is dark only.** Left to the device, a light-mode device got white text on the green buttons (2.2:1). The two light/dark toggles are removed.
 - **Round 13: adversarial review of the open items, the hand review and the toolchain** (README Audit Log; `tests/hand-review.test.ts` and extended suites). Sixteen findings, all fixed; build-time advisories remain open (none critical).
   - **Street pots in the review included returned chips** (a $200 shove called for $80 read "Pot $280" on every later street).
   - **Banner, saved result and review title disagreed** when the hero took the main pot and two bots tied for the side pot; a bot in the same spot could tilt as if it had lost. Who won is now one function, `showdownOutcome`.

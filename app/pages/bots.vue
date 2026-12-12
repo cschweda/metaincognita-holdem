@@ -75,7 +75,6 @@ function statPct(value: number, min: number, max: number): number {
           <NuxtLink to="/">
             <UButton variant="outline" color="neutral" size="sm" icon="i-lucide-arrow-left">Back to Table</UButton>
           </NuxtLink>
-          <UColorModeButton />
         </div>
       </div>
 

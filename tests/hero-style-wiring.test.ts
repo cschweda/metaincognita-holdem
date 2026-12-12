@@ -62,12 +62,18 @@ describe('the read reaches the bots', () => {
     expect(after).toMatch(/else \{\s*const style = styleForHand\(currentHeroStyleRead\(\), heroInStealSeat\(\), config\.strategy\.heroStyle\)/)
   })
   it('scaled for the table size', () => {
-    expect(page).toMatch(/tableScale\(settings\.value\?\.playerCount \?\? 8, config\.strategy\.heroStyle\.perSeatScale\)/)
+    // by the players still at the table, not the number the session began with
+    expect(page).toMatch(/tableScale\(seatsInPlay\(\), config\.strategy\.heroStyle\.perSeatScale\)/)
+    expect(page).toMatch(/const live = gs\.playerStates\.value\.filter\(p => !p\.eliminated\)\.length/)
   })
   it('the hero is told how the table reads them, refreshed when a hand ends and cleared for a new session', () => {
-    expect(page).toMatch(/heroImage\.value = describeHeroImage\(currentHeroStyleRead\(\)\)/)
+    expect(page).toMatch(/heroImage\.value = describeHeroImage\(currentHeroStyleRead\(\), config\.strategy\.heroStyle, seatsInPlay\(\)\)/)
     expect(page).toMatch(/heroStyle = createHeroStyleState\(\)\s*\n\s*heroImage\.value = null/)
     expect(page).toMatch(/<UTooltip v-if="heroImage"/)
+  })
+  it('a free rebuy is a new table: the read of the hero starts again with the table reads', () => {
+    const i = page.indexOf('function handleRebuy()')
+    expect(page.slice(i, i + 900)).toMatch(/engine\.resetTableReads\(\)[^\n]*\n[^\n]*\n\s*heroStyle = createHeroStyleState\(\)\s*\n\s*heroImage\.value = null/)
   })
   it('and applies only to a bet the hero made', () => {
     expect(page).toMatch(/facingHeroBet: lastAggressor\?\.id === 0/)
