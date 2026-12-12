@@ -348,7 +348,7 @@ describe('Realistic: full pipeline produces valid results for all 25 bots', () =
     for (const persona of config.personas) {
       expect(() => simulateRealistic(persona)).not.toThrow()
     }
-  })
+  }, 60_000)   // about 4 s alone; the default 5 s is too close when the whole suite shares the machine
 
   it('all personas produce VPIP between 5% and 55%', () => {
     for (const persona of config.personas) {

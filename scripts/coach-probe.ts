@@ -30,6 +30,7 @@ import type { BotAction } from '../app/utils/botDecision'
 import { analyzeHand, handStrength } from '../app/utils/handAnalysis'
 import { coachAdvice, spotSeed } from '../app/utils/coach'
 import { mulberry32 } from '../app/utils/rng'
+import { handPercentile } from '../app/utils/ranges'
 import { BASELINE } from './composite-probe'
 import config from '../holdem.config'
 
@@ -50,6 +51,8 @@ export function coachDecision(c: ProbeCtx, tags = false): BotAction {
       ? { raises: c.raiseLevel, limpers: c.raiseLevel === 0 ? c.preflopCallers : 0, callers: c.raiseLevel > 0 ? c.preflopCallers : 0, heroRaised: c.wasRaiser }
       : undefined,
     raisesFaced: (c.mem[key] as number) ?? 0,
+    // ORDINARY=1: the advice without the short-stack and all-in rules, to measure what they add
+    handPct: process.env.ORDINARY ? undefined : handPercentile(c.holeCards),
   })
   if (tags) {
     const act = adv.action.toLowerCase()
@@ -79,11 +82,13 @@ function main() {
   const hands = parseInt(args[0] ?? '30000', 10)
   const seeds = (args[1] ?? '20260712,999,7,4242,11,23,101,555').split(',').map(s => parseInt(s, 10))
   const tags = args[2] === 'tags'
+  // Stack depth in big blinds (every stack is reset to it each hand): `yarn probe:coach 8000 1,2,3,4 - 8`
+  const depth = parseInt(args[3] ?? '100', 10)
   let sumCoach = 0
   let sumBase = 0
   for (const seed of seeds) {
-    const r = runCoach(hands, seed, 100, tags)
-    const b = runBaseline(hands, seed)
+    const r = runCoach(hands, seed, depth, tags)
+    const b = runBaseline(hands, seed, depth)
     sumCoach += r.bb100
     sumBase += b
     console.log(`seed ${String(seed).padEnd(9)} coach ${r.bb100.toFixed(1).padStart(7)} bb/100   solid baseline ${b.toFixed(1).padStart(7)} bb/100`)

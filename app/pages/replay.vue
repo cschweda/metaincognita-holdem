@@ -419,7 +419,6 @@ function resultClass(result: string): string {
           </div>
         </div>
 
-        <UColorModeButton />
       </div>
 
       <!-- Main layout -->

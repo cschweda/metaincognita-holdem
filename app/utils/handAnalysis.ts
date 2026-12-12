@@ -838,6 +838,17 @@ export interface RecommendSpot {
   preflopRaises?: number
 }
 
+/**
+ * " This call needs 33% equity; you have 41%." Whole numbers, unless they
+ * would round to the same figure while the verdict depends on the
+ * difference: "needs 33%; you have 33%. Fold." reads as a mistake.
+ */
+export function priceSentence(needed: number, equity: number): string {
+  const same = Math.round(needed) === Math.round(equity) && needed !== equity
+  const f = (x: number) => (same ? x.toFixed(1) : String(Math.round(x)))
+  return ` This call needs ${f(needed)}% equity; you have ${f(equity)}%.`
+}
+
 /** Weak-pair calls: the most a call may cost, as equity needed, by street. */
 const WEAK_PAIR_MAX_PRICE: Record<string, number> = { flop: 25, turn: 22, river: 20 }
 
@@ -910,7 +921,7 @@ export function recommend(
   const madeRank: Record<HandStrength, number> = { 'air': 0, 'weak-pair': 1, 'top-pair': 2, 'two-pair': 3, 'strong': 4 }
   const made = madeRank[strength]
   const what = strength === 'air' ? 'no made hand' : strength === 'weak-pair' ? 'a pair below top pair' : strength === 'top-pair' ? 'top pair' : strength === 'two-pair' ? 'two pair' : 'a very strong hand'
-  const priceNote = priced ? ` This call needs ${needed}% equity; you have ${pct}%.` : ''
+  const priceNote = priced ? priceSentence(potOddsNeeded!, equity) : ''
 
   if (!facingBet) {
     if (base.action === 'RAISE') {
@@ -1049,7 +1060,7 @@ function recommendBase(
   const needed = priced ? Math.round(potOddsNeeded!) : 0
   const priceOk = !priced || equity >= potOddsNeeded!
   const impliedOk = priced && !priceOk && hasStrongDraw && equity >= potOddsNeeded! - 6
-  const priceNote = priced ? ` This call needs ${needed}% equity; you have ${pct}%.` : ''
+  const priceNote = priced ? priceSentence(potOddsNeeded!, equity) : ''
   const outsNote = totalDrawOuts > 0 ? `${totalDrawOuts} outs to improve. ` : ''
 
   // Very strong hand
