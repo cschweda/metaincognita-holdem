@@ -12,6 +12,8 @@
  * hand rank + draws postflop). A bot with VPIP 0.30 plays the TOP 30%
  * of hands, not a random 30%.
  */
+import { chipUnitFor } from './sidePots'
+import { lerpPoints, rangeBeating, SHOVE_RANGE } from './rangeEquity'
 import type { HeroStyleRead } from './heroStyle'
 import type { Card } from './cards'
 import { chenScore, chenPlusScore, bestHand, detectDraws, type DrawInfo } from './handAnalysis'
@@ -282,7 +284,17 @@ export interface DecisionContext {
   tableReads?: TableReads
   // Set by decideBotAction from the hero profile's style read, already
   // scaled by how well this bot knows the hero. Callers do not set it.
-  heroStyle?: { looseness: number; reraiseLean: number; betLean: number; openLooseness: number }
+  heroStyle?: { looseness: number; reraiseLean: number; betLean: number; openLooseness: number; openJamRate?: number | null; reJamRate?: number | null }
+  /** The bet faced is all-in: the bettor has nothing behind. Callers set it; absent means unknown. */
+  facingAllIn?: boolean
+  /** Players still to act after this one in the betting round. Absent means unknown. */
+  toActBehind?: number
+  /**
+   * Share of the pot that players with chips left are still contesting (see
+   * livePotShare): 1 with nobody all-in, 0 when every chip in the middle
+   * can be won by an all-in player. Absent means unknown.
+   */
+  livePotShare?: number
 }
 
 export interface BotAction {
@@ -298,6 +310,23 @@ export interface BotAction {
  * up to 8-10% for loose cannons.
  */
 export function decideBotAction(profile: BotProfile, ctx: DecisionContext, consistency?: number, heroProfile?: HeroProfile): BotAction {
+  // Sizes are rounded to whole numbers throughout, which at a table whose
+  // chips are quarters or halves rounded every bet to the dollar: a 2.5x
+  // open at $0.25/$0.50 ($1.25) became a min-raise. So the decision is made
+  // in chips and the amount turned back into dollars.
+  const unit = chipUnitFor(ctx.bb)
+  if (unit !== 1) {
+    const inChips: DecisionContext = {
+      ...ctx, toCall: ctx.toCall / unit, pot: ctx.pot / unit, currentBet: ctx.currentBet / unit,
+      playerBet: ctx.playerBet / unit, chips: ctx.chips / unit, bb: ctx.bb / unit,
+    }
+    const a = decideInChips(profile, inChips, consistency, heroProfile)
+    return a.amount !== undefined ? { ...a, amount: a.amount * unit } : a
+  }
+  return decideInChips(profile, ctx, consistency, heroProfile)
+}
+
+function decideInChips(profile: BotProfile, ctx: DecisionContext, consistency?: number, heroProfile?: HeroProfile): BotAction {
   // Information hygiene: callers may hold the full runout (dealt up-front),
   // but a bot may only see the board its street allows. Slice here, at the
   // single entry point, so no caller can leak future cards.
@@ -306,6 +335,16 @@ export function decideBotAction(profile: BotProfile, ctx: DecisionContext, consi
     if (ctx.community.length > visible) {
       ctx = { ...ctx, community: visible > 0 ? ctx.community.slice(0, visible) : undefined }
     }
+  }
+
+  // The bet a bot faces is the part of it the bot can call. A 100bb shove
+  // into a 15bb stack is a 15bb decision at 15bb pot odds; read at face
+  // value it was "a 100bb jam", continued against with 1% of hands, and a
+  // hero who covered the table won 150+ bb/100 shoving any two cards. The
+  // excess goes back to the bettor, so it is not in the pot to be won either.
+  if (ctx.toCall > ctx.chips) {
+    const excess = ctx.toCall - ctx.chips
+    ctx = { ...ctx, toCall: ctx.chips, pot: Math.max(ctx.pot - excess, 0), currentBet: Math.max(ctx.currentBet - excess, 0) }
   }
 
   const rng = ctx.rng ?? Math.random
@@ -318,8 +357,12 @@ export function decideBotAction(profile: BotProfile, ctx: DecisionContext, consi
       // A brain-fart must never fold a strong made hand (two pair+) — real pro
       // mistakes are wrong folds of marginal hands, loose calls, and mis-sized
       // stabs, not punting the nuts.
+      // (nor aces or kings before the flop: a slip used to fold them to a
+      // shove in 3 to 9% of such spots)
       const strongMade = !!(ctx.holeCards && ctx.community && ctx.community.length >= 3
         && postflopHandStrength(ctx.holeCards, ctx.community) >= 0.55)
+        || !!(street === 'preflop' && ctx.holeCards && handRankIndex(ctx.holeCards) >= 0
+          && handPercentile(ctx.holeCards) < STRAT.preflop.jamPremiumFloor)
       return generateRandomAction(ctx, strongMade)
     }
   }
@@ -337,12 +380,16 @@ export function decideBotAction(profile: BotProfile, ctx: DecisionContext, consi
   // never steers a pot the hero is not driving.
   const style = heroProfile?.style
   if (style && readStrength > 0 && ctx.facingHeroBet === true
-    && (style.looseness !== 0 || style.reraiseLean !== 0 || style.betLean !== 0 || (style.openLooseness ?? 0) !== 0)) {
+    && (style.looseness !== 0 || style.reraiseLean !== 0 || style.betLean !== 0 || (style.openLooseness ?? 0) !== 0
+      || (style.openJamRate ?? null) !== null || (style.reJamRate ?? null) !== null)) {
     ctx = { ...ctx, heroStyle: {
       looseness: style.looseness * readStrength,
       openLooseness: (style.openLooseness ?? style.looseness) * readStrength,
       reraiseLean: style.reraiseLean * readStrength,
       betLean: style.betLean * readStrength,
+      // How often the hero shoves is a count, not a lean: it is not scaled
+      openJamRate: style.openJamRate ?? null,
+      reJamRate: style.reJamRate ?? null,
     } }
   }
 
@@ -357,7 +404,63 @@ export function decideBotAction(profile: BotProfile, ctx: DecisionContext, consi
   }
 
   // ─── Postflop ──────────────────────────────────────────────
-  return decidePostflopAction(adaptedProfile, ctx, rand, heroProfile)
+  const action = decidePostflopAction(adaptedProfile, ctx, rand, heroProfile)
+  // A dry side pot: a player is all-in and there is nothing, or next to
+  // nothing, to win from the players who still have chips. A bluff there
+  // wins no chips; it only folds out the hands that would have beaten the
+  // all-in player, who then takes the main pot with any two cards. So a
+  // bet needs a hand: a pair or better (a draw bets when called for value).
+  if (action.type === 'raise' && ctx.toCall === 0 && ctx.livePotShare !== undefined
+    && ctx.livePotShare < STRAT.postflop.dryPotShare && ctx.holeCards && ctx.community && ctx.community.length >= 3
+    && postflopHandStrength(ctx.holeCards, ctx.community) < STRAT.postflop.dryPotBetStrength) {
+    return { type: 'check' }
+  }
+  // No fold at a price the hand beats. A bet of one big blind into twenty
+  // asks for 5% equity; the rules below are frequencies by hand class and
+  // folded every unpaired hand to it, and a pair a quarter of the time
+  // (betting 1bb wherever sound play checks made +19 bb/100). The same when
+  // a raise is all-in for a few chips more. Only cheap prices: from
+  // cheapPriceMax up the class rules stand as they are.
+  if (action.type === 'fold' && ctx.toCall > 0 && ctx.holeCards && ctx.community && ctx.community.length >= 3) {
+    const price = ctx.toCall / (ctx.pot + ctx.toCall)
+    // With cards to come a hand needs less over the price than on the river,
+    // where a call wins only at showdown; under cheapPriceFree nothing folds
+    const factor = ctx.community.length < 5 ? STRAT.postflop.cheapPriceFactorDraw : STRAT.postflop.cheapPriceFactor
+    if (price <= STRAT.postflop.cheapPriceFree || (price <= STRAT.postflop.cheapPriceMax
+      && showdownEquityEstimate(ctx.holeCards, ctx.community) >= price * factor + STRAT.postflop.cheapPriceAdd)) {
+      return { type: 'call' }
+    }
+  }
+  return action
+}
+
+/**
+ * A floor on a hand's equity against a bet, from its class alone: what it
+ * wins often enough that a cheap enough price is a call. With cards to
+ * come any two cards have outs; on the river an unpaired hand wins only
+ * when it is the best high card against a bluff.
+ */
+function showdownEquityEstimate(holeCards: [Card, Card], community: Card[]): number {
+  const strength = postflopHandStrength(holeCards, community)
+  if (community.length < 5) return Math.max(0.18, strength)
+  if (strength >= 0.10) return strength
+  const hi = Math.max(holeCards[0].rank, holeCards[1].rank)
+  return hi === 14 ? 0.14 : hi === 13 ? 0.08 : 0.03
+}
+
+/**
+ * Share of the pot still contested by players with chips left. With an
+ * all-in player in the hand, everything up to their stake from each player
+ * is the main pot, which a bet cannot win; the rest is the side pot.
+ */
+export function livePotShare(players: readonly { folded: boolean; chips: number; totalInvested: number }[]): number {
+  const allIn = players.filter(p => !p.folded && p.chips === 0 && p.totalInvested > 0)
+  if (allIn.length === 0) return 1
+  const cap = Math.min(...allIn.map(p => p.totalInvested))
+  let pot = 0
+  let main = 0
+  for (const p of players) { pot += p.totalInvested; main += Math.min(p.totalInvested, cap) }
+  return pot > 0 ? (pot - main) / pot : 1
 }
 
 /**
@@ -778,8 +881,55 @@ function heroStylePreflopScale(ctx: DecisionContext, raiseLevel: number): number
   return 1 + weight * Math.max(-1, Math.min(1, lean))
 }
 
+/**
+ * The share of hands that can call this shove at its price, against a range
+ * of the given width. ctx.pot holds the bet faced, so the price is
+ * toCall / (pot + toCall). More players in the hand, more margin: someone
+ * behind can wake up with a hand, and a caller in front has one.
+ */
+function pricedJamCallRange(ctx: DecisionContext, width: number): number {
+  if (width <= 0 || ctx.toCall <= 0) return 0
+  const need = ctx.toCall / (ctx.pot + ctx.toCall) * 100
+  const behind = ctx.toActBehind ?? Math.max(0, ctx.numActivePlayers - 2)
+  const margin = STRAT.preflop.jamCallMargin + STRAT.preflop.jamCallMarginPerPlayer * behind
+  // Players who have already matched the shove hold hands too: each one
+  // takes about a third of the equity a hand has heads-up
+  // (the pot less this player's own chips, in shoves: the blinds and a
+  // raise that folded are dead money, not a caller)
+  const matched = ctx.currentBet > 0 ? Math.max(1, Math.floor((ctx.pot - ctx.playerBet) / ctx.currentBet + 0.3)) : 1
+  return rangeBeating((need + margin) / Math.pow(STRAT.preflop.jamCallPerOpponent, matched - 1), Math.min(1, width))
+}
+
+/**
+ * How wide the hero has been seen to shove in this kind of spot, and how far
+ * to trust it: nothing below jamReadFrom (a player who shoves aces and kings
+ * is not to be called lighter), everything from jamReadFull.
+ */
+function heroJamRead(ctx: DecisionContext, raiseLevel: number): { width: number; weight: number } {
+  const rate = raiseLevel >= 2 ? ctx.heroStyle?.reJamRate : ctx.heroStyle?.openJamRate
+  if (rate === null || rate === undefined) return { width: 0, weight: 0 }
+  const { jamReadFrom, jamReadFull } = STRAT.preflop
+  return { width: rate, weight: Math.max(0, Math.min(1, (rate - jamReadFrom) / (jamReadFull - jamReadFrom))) }
+}
+
+/** What a stack that is all-in for this many big blinds is usually holding, as a share of hands: narrower than SHOVE_RANGE with no read, and narrower again past its end. */
+const USUAL_DEEP_SHOVE = [[25, 0.09], [50, 0.05], [100, 0.025]] as const
+function usualAllInWidth(sizeBB: number): number {
+  return (sizeBB <= 25 ? lerpPoints(SHOVE_RANGE, sizeBB) : lerpPoints(USUAL_DEEP_SHOVE, sizeBB)) * STRAT.preflop.shortCallWidthShare
+}
+
 function decidePreflopAction(profile: BotProfile, ctx: DecisionContext, rand: number): BotAction {
-  return applyCommitRule(decidePreflopCore(profile, ctx, rand), ctx)
+  const action = decidePreflopCore(profile, ctx, rand)
+  // No fold at a price the hand beats. The bet is all-in, so a call ends the
+  // betting against that player: 2.5bb more into a pot of 9 against a 5bb
+  // shove is a call with any two cards, and the ranges above folded most of
+  // them (a 5bb hero among deep stacks made +40 bb/100 shoving everything).
+  if (action.type === 'fold' && ctx.facingAllIn === true && ctx.toCall > 0 && ctx.holeCards && handRankIndex(ctx.holeCards) >= 0) {
+    const read = heroJamRead(ctx, ctx.raiseLevel ?? 1)
+    const width = Math.max(usualAllInWidth(ctx.currentBet / ctx.bb), read.weight * read.width)
+    if (handPercentile(ctx.holeCards) < pricedJamCallRange(ctx, width)) return { type: 'call' }
+  }
+  return applyCommitRule(action, ctx)
 }
 
 function decidePreflopCore(profile: BotProfile, ctx: DecisionContext, rand: number): BotAction {
@@ -810,7 +960,15 @@ function decidePreflopCore(profile: BotProfile, ctx: DecisionContext, rand: numb
       : STRAT.preflop.shortReJamScale
     // A short stack reads the hero's raise like any other bot does: a tight
     // hero's raise is called off lighter by nobody, a loose hero's by more
-    if (handPct < shoveThreshold * scale * heroStylePreflopScale(ctx, raiseLevel)) {
+    let range = shoveThreshold * scale * heroStylePreflopScale(ctx, raiseLevel)
+    // Facing a shove, the price decides too: 2bb more into a pot of 6 is a
+    // call with nearly anything, and 12% of hands was the answer at any price
+    if (facingJam && toCall > bb) {
+      const read = heroJamRead(ctx, raiseLevel)
+      const usual = lerpPoints(SHOVE_RANGE, toCall / bb) * STRAT.preflop.shortCallWidthShare
+      range = Math.max(range, pricedJamCallRange(ctx, Math.max(usual, read.weight > 0 ? read.width : 0)))
+    }
+    if (handPct < range) {
       return { type: 'raise', amount: chips + playerBet } // all-in
     }
     return { type: 'fold' }
@@ -1021,6 +1179,13 @@ function decidePreflopCore(profile: BotProfile, ctx: DecisionContext, rand: numb
     // However deep the jam, kings and aces continue: the shrink above took
     // the range below KK at 100bb (aces only), which no jamming range justifies.
     continueRange = Math.max(continueRange, STRAT.preflop.jamPremiumFloor)
+    // A hero seen shoving often is called at the price of the range that
+    // shoves that often, whatever the size (Round 15: any-two shoving beat
+    // every fixed range short-handed and at 30bb)
+    const jamRead = heroJamRead(ctx, raiseLevel)
+    if (jamRead.weight > 0) {
+      continueRange = Math.max(continueRange, jamRead.weight * pricedJamCallRange(ctx, jamRead.width))
+    }
     if (rawHandPct < continueRange * STRAT.preflop.jamRaisePortion && chips > toCall) {
       return { type: 'raise', amount: chips + playerBet }
     }
@@ -1485,6 +1650,11 @@ function decidePostflopCore(profile: BotProfile, ctx: DecisionContext, _rand: nu
 
     // River polarization for non-raiser: only bet monsters (value) or bluffs
     if (ctx.street === 'river') {
+      // Out of position a monster is sometimes checked. Betting every one
+      // left the checking range with nothing better than one pair, and a
+      // shove into it won the pot nearly every time (+30 bb/100 shoving
+      // any river checked to the last player).
+      if (hasMonster && !isInPosition && rng() < STRAT.river.trapCheck) return { type: 'check' }
       if (hasMonster) {
         const betSize = maybeOverbet(pot, profile, bb, rng)
           ?? sizedBet(pot, 0.55 + profile.aggression * 0.15 + rng() * 0.15, profile, bb)
@@ -1769,8 +1939,11 @@ function decidePostflopCore(profile: BotProfile, ctx: DecisionContext, _rand: nu
     // The old rule was size-blind and folded ~55% to everything (Round 8 #1).
     if (!hasMonster && toCall > 0 && ctx.street === 'river') {
       const shield = Math.max(0, Math.min((strength - STRAT.postflop.strongStrength) / 0.20, 1))
-      const continueProb = Math.max(STRAT.river.strongMin, Math.min(
-        riverMdf * (STRAT.river.strongBase + shield * STRAT.river.strongShield) * passiveBoost * sizingExploit,
+      // After a check this hand is near the top of what is left: it carries
+      // the defence the hands that bet would have made
+      const capped = ctx.checkedThisStreet ? STRAT.river.cappedBoost : 1
+      const continueProb = Math.max(STRAT.river.strongMin * capped, Math.min(
+        riverMdf * (STRAT.river.strongBase + shield * STRAT.river.strongShield) * capped * passiveBoost * sizingExploit,
         STRAT.river.strongMax))
       if (rng() > continueProb) return { type: 'fold' }
     }

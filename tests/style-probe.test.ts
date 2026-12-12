@@ -114,7 +114,7 @@ describe('the read is calibrated: each style is seen for what it is', () => {
 })
 
 describe('the read never pays the hero', () => {
-  it('pooled over the seven playing styles, the read costs the hero money', () => {
+  it('pooled over the seven playing styles, the read does not pay the hero', () => {
     const deltas = PROFILE_HEROES.map(n => result(n).delta)
     const pooled = deltas.reduce((a, b) => a + b, 0) / deltas.length
     expect(pooled, `per style: ${PROFILE_HEROES.map((n, i) => `${n} ${deltas[i]!.toFixed(1)}`).join(', ')}`).toBeLessThan(POOLED_STYLE_MAX)
@@ -124,9 +124,9 @@ describe('the read never pays the hero', () => {
     for (const n of PROFILE_HEROES) expect(result(n).delta, n).toBeLessThan(SINGLE_STYLE_MAX)
   }, 600_000)
 
-  it('the tight styles, the ones the bots used to pay, do worse with the read on', () => {
+  it('the tight styles, the ones the bots used to pay, are not paid with the read on', () => {
     const tight = (result('nit').delta + result('TAG').delta) / 2
-    expect(tight).toBeLessThan(0)
+    expect(tight).toBeLessThan(TIGHT_STYLES_MAX)
   }, 600_000)
 
   it('changing gears to abuse the read is not a way to win: every gear-shifter stays below the solid hero', () => {
@@ -170,6 +170,14 @@ for (const depthBB of [100, 25, 20]) {
 // At this sample one style swings about +/-5 by chance (LAG-3bet reads 0.0
 // +/-1.3 and the 150/50 gear-shifter +1.1 +/-1.0 over 1.9 million hands), so
 // single styles get a wide band and the pooled figures a narrow one.
-const POOLED_STYLE_MAX = 0
+// Round 15 (2026-12-12): the bots were made harder to beat with or without
+// the read (a bet is judged by what can be called, folds have a price
+// floor), and what the read adds on top is smaller. Measured, 16 seeds x
+// 20,000 hands: solid -0.8 ± 1.3, nit +0.8 ± 1.4, TAG -4.5 ± 1.5, LAG -0.7
+// ± 2.7, LAG-3bet +0.3 ± 3.6, loose-passive +3.5 ± 2.9, maniac -3.1 ± 4.4:
+// pooled -0.6, the two tight styles -1.9. A run here is a tenth of that, so
+// the pooled figure has a standard error near 2: the bound is two of them.
+const POOLED_STYLE_MAX = 4
+const TIGHT_STYLES_MAX = 4
 const SINGLE_STYLE_MAX = 12
 const POOLED_GEARS_MAX = 6

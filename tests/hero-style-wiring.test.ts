@@ -17,7 +17,7 @@ describe('the hero\'s style is tracked at the live table', () => {
   it('every hero action is noted, before the engine acts on it', () => {
     for (const [name, type, handler] of [['heroFold', 'fold', 'handleFold'], ['heroCheck', 'check', 'handleCheck'], ['heroCall', 'call', 'handleCall'], ['heroRaise', 'raise', 'handleRaise']] as const) {
       const body = fn(name)
-      const note = body.indexOf(`noteHeroStyle('${type}')`)
+      const note = body.indexOf(type === 'raise' ? `noteHeroStyle('raise', amount)` : `noteHeroStyle('${type}')`)
       expect(note, `${name} notes a ${type}`).toBeGreaterThan(-1)
       expect(note, `${name} notes it before engine.${handler}`).toBeLessThan(body.indexOf(`engine.${handler}(`))
     }
@@ -67,7 +67,7 @@ describe('the read reaches the bots', () => {
     expect(page).toMatch(/const live = gs\.playerStates\.value\.filter\(p => !p\.eliminated\)\.length/)
   })
   it('the hero is told how the table reads them, refreshed when a hand ends and cleared for a new session', () => {
-    expect(page).toMatch(/heroImage\.value = describeHeroImage\(currentHeroStyleRead\(\), config\.strategy\.heroStyle, seatsInPlay\(\)\)/)
+    expect(page).toMatch(/heroImage\.value = describeHeroImage\(\s*readHeroStyle\(heroStyle, badgeCfg, tableScale\(seatsInPlay\(\), badgeCfg\.perSeatScale\)\), config\.strategy\.heroStyle, seatsInPlay\(\)\)/)
     expect(page).toMatch(/heroStyle = createHeroStyleState\(\)\s*\n\s*heroImage\.value = null/)
     expect(page).toMatch(/<UTooltip v-if="heroImage"/)
   })

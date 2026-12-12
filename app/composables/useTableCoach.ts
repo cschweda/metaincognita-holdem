@@ -9,7 +9,7 @@ import type { Card } from '~/utils/cards'
 import { analyzeHand, type HandAnalysis } from '~/utils/handAnalysis'
 import { computeObservedStats, emptyObservedStats, type RecordedHandLike } from '~/utils/observedStats'
 import { readOpponent, pickFocusOpponent, raisesFacedThisStreet, FOCUS_REASON_LABEL } from '~/utils/opponentRead'
-import { coachAdvice, gradeDecision, readPreflopSituation, spotSeed, type CoachAdvice, type HeroDecision } from '~/utils/coach'
+import { coachAdvice, gradeDecision, readPreflopSituation, spotSeed, type CoachAdvice, type CoachContext, type HeroDecision } from '~/utils/coach'
 import { mulberry32 } from '~/utils/rng'
 import { handPercentile } from '~/utils/ranges'
 import type { useGameState } from '~/composables/useGameState'
@@ -32,6 +32,9 @@ export function useTableCoach(o: {
   heroPosition: ComputedRef<string>
   bb: Ref<number>
   fmt: (n: number) => string
+  /** The table's read of the hero as it applies to this hand, and how the bots blend it. Read when the advice is computed. */
+  heroImage?: () => CoachContext['heroImage']
+  imageBlend?: CoachContext['imageBlend']
 }) {
   const { gs } = o
 
@@ -133,6 +136,9 @@ export function useTableCoach(o: {
       raisesFaced: raisesFaced.value,
       opponent: target,
       opponentsInHand: Math.max(gs.activePlayers.value.length - 1, 0),
+      tablePlayers: gs.playerStates.value.filter(p => !p.eliminated).length || undefined,
+      heroImage: o.heroImage?.(),
+      imageBlend: o.imageBlend,
       handPct: gs.heroHoleCards.value ? handPercentile(gs.heroHoleCards.value as [Card, Card]) : undefined,
       fmt: o.fmt,
     })

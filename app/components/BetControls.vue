@@ -14,6 +14,7 @@
  */
 import { computed, watch } from 'vue'
 import { potFractionRaiseTo } from '~/utils/heroInput'
+import { chipUnitFor } from '~/utils/sidePots'
 import { callPrice } from '~/utils/handAnalysis'
 import { useChipFormat } from '~/utils/chipFormat'
 
@@ -53,7 +54,7 @@ const clamp = (n: number) => Math.min(Math.max(n, props.minRaise), allInTo.value
 
 // Default raise to half-pot (clamped to min/max) — more useful than min-raise on big pots
 function defaultRaise(): number {
-  return clamp(potFractionRaiseTo({ pot: props.pot, toCall: props.toCall, heroBet: props.heroBet }, 0.5))
+  return clamp(potFractionRaiseTo({ pot: props.pot, toCall: props.toCall, heroBet: props.heroBet }, 0.5, chipUnitFor(props.bb)))
 }
 
 // The chosen raise-to. The table page binds it so the R key raises what the
@@ -97,7 +98,7 @@ const presets = computed<Preset[]>(() => {
     { label: '½', mult: 0.5, what: 'Half the pot' },
     { label: '¾', mult: 0.75, what: 'Three quarters of the pot' },
     { label: 'Pot', mult: 1, what: 'The pot' },
-  ].map(f => make(f.label, potFractionRaiseTo(state, f.mult), f.what))
+  ].map(f => make(f.label, potFractionRaiseTo(state, f.mult, chipUnitFor(props.bb)), f.what))
 })
 
 function setRaise(amount: number) {

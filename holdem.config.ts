@@ -185,6 +185,19 @@ export default {
       commitRatio: 0.40,
       shortReJamScale: 0.70,   // re-jam range vs a small raise, as a share of the shove range
       shortJamCallScale: 0.45, // calling range vs a jam, as a share of the shove range
+      // Calling a shove by its price (Round 15). The ranges above are fixed
+      // shares of hands, whatever the price and whoever shoves: a hero who
+      // shoved any two cards won 50-100 bb/100 short-handed. A call is now
+      // also made by any hand with the equity the price asks for against the
+      // range the shove comes from: the hero's own measured shove rate once
+      // it passes jamReadFrom (full weight at jamReadFull), and below
+      // pushFoldBB a share of what stacks that size shove.
+      jamReadFrom: 0.05,
+      jamReadFull: 0.15,
+      jamCallMargin: 3,            // equity points a call must beat its price by
+      jamCallMarginPerPlayer: 3,   // ...and more for each player still to act behind
+      jamCallPerOpponent: 0.65,    // equity kept for each player who has already matched the shove
+      shortCallWidthShare: 0.6,    // below pushFoldBB, with no read: this share of SHOVE_RANGE for the size
       shortJamCallFloor: 0.04, // continue range vs a 25bb jam
       shortJamCallCeil: 0.10,  // ...and vs a 12bb-or-shorter jam
       // Big-blind pot discount (Round 8). The BB is already 1bb in, so a
@@ -204,6 +217,19 @@ export default {
       bbDefenseCeiling: 0.90,
     },
     postflop: {
+      // A dry side pot (Round 15): with less than this share of the pot still
+      // contested by players with chips, a bet needs at least this strength
+      // (0.30 is one pair). Bluffing there only protects the all-in player.
+      dryPotShare: 0.2,
+      dryPotBetStrength: 0.28,
+      // No fold at a price the hand beats (Round 15): at a price of
+      // cheapPriceMax or less (0.2 is a quarter-pot bet), a hand whose class
+      // wins at least price x factor + add calls.
+      cheapPriceMax: 0.2,
+      cheapPriceFactor: 2,         // on the river
+      cheapPriceFactorDraw: 1.25,  // with cards to come
+      cheapPriceAdd: 0.02,
+      cheapPriceFree: 0.06,        // at this price or less (a bet of 6% of the pot) nothing folds
       monsterStrength: 0.55,       // strength >= this → monster
       strongStrength: 0.35,        // strength >= this → strong made hand
       weakMadeStrength: 0.10,      // strength in [this, strong) → weak made
@@ -264,6 +290,8 @@ export default {
     // any one probe cell. This value is the best balance found across that
     // search, not a clean optimum.
     river: {
+      trapCheck: 0.3,       // out of position, a monster is checked this often (Round 15)
+      cappedBoost: 1.5,     // after checking, the top-pair class defends this much more
       strongBase: 1.20,     // top-pair class: share of MDF at the bottom of the class
       strongShield: 0.45,   // ...plus this much at the top of the class
       strongMin: 0.25,
@@ -395,6 +423,15 @@ export default {
       // In a steal seat a tight read on hands played fades as the steal rate
       // climbs from this (normal: 22% to 49% measured) to the band's start
       stealNormal: 0.40,
+      // The bots read the 3-bet rate as it is counted (prior 0): reading it
+      // as if 12 more chances had gone the normal way steadied the badge but
+      // blunted the read, and the tight styles were paid again (nit +4.9
+      // bb/100 with the read on). The badge alone uses the steadier figure:
+      // a hero in the middle of the band was shown "rarely" or "often" on
+      // one hand in six from runs of luck (none in twelve is an even-money
+      // event), and is shown it on one in ten with this.
+      threeBetPriorChances: 0,
+      badgeThreeBetPriorChances: 12,
       shownWeight: 0.6,
       // What a full read (lean ±1) does:
       // (tight and loose are separate so each side is measured on its own)

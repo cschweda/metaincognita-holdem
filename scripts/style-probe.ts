@@ -16,7 +16,7 @@
  *   yarn probe:style                    # 20000 hands x 8 seeds, every hero
  *   yarn probe:style 20000 16 nit,LAG   # hands, seeds, name prefixes (=name for an exact match)
  */
-import { runStrategy, STRATEGIES, type ProbeCtx, type ProbeOpts } from './exploit-probe'
+import { tableOptsFromEnv, runStrategy, STRATEGIES, type ProbeCtx, type ProbeOpts } from './exploit-probe'
 import { coachDecision } from './coach-probe'
 import { BASELINE } from './composite-probe'
 import config from '../holdem.config'
@@ -88,7 +88,7 @@ export interface StyleResult {
 
 /** One hero, read off and on, over the same seeds and the same cards. */
 export function runStyleHero(name: string, hero: StyleHero, hands: number, seeds: number[], depthBB = 100): StyleResult {
-  const base: ProbeOpts = { baselineProfile: hero.profile, baselineProfileAt: hero.profileAt, pairedDecks: true }
+  const base: ProbeOpts = { baselineProfile: hero.profile, baselineProfileAt: hero.profileAt, pairedDecks: true, ...tableOptsFromEnv() }
   const reads = { looseness: { tight: 0, loose: 0 }, reraiseLean: { tight: 0, loose: 0 }, betLean: { tight: 0, loose: 0 } }
   const offs: number[] = []
   const ons: number[] = []
