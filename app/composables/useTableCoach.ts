@@ -149,6 +149,7 @@ export function useTableCoach(o: {
       ...review,
       street: gs.street.value,
       reasoning: [a.situation, a.reasoning, a.sizing, a.opponentNote].filter(Boolean).join(' '),
+      saved: gradeDecision(a, decision),
     })
     tally.value[review.grade]++
   }

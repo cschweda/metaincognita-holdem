@@ -11,8 +11,8 @@ export default defineConfig({
     alias: {
       // Nuxt 4 srcDir semantics: `~` is app/, matching runtime resolution so
       // stores/utils with `~/...` imports are testable.
-      '~': resolve(__dirname, 'app'),
-      '@config': resolve(__dirname, 'holdem.config.ts'),
+      '~': resolve(import.meta.dirname, 'app'),
+      '@config': resolve(import.meta.dirname, 'holdem.config.ts'),
     },
   },
   test: {

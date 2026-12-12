@@ -82,6 +82,8 @@ export interface StyleResult {
   name: string; off: number; on: number; delta: number; se: number; seeds: number; hands: number
   /** Share of hands on which each part of the read was on, tight and loose. */
   reads: { looseness: ReadShare; reraiseLean: ReadShare; betLean: ReadShare }
+  /** First-in raises from the cutoff and button, as the tracker counted them at the end of the run. */
+  stealRate: number
 }
 
 /** One hero, read off and on, over the same seeds and the same cards. */
@@ -90,10 +92,12 @@ export function runStyleHero(name: string, hero: StyleHero, hands: number, seeds
   const reads = { looseness: { tight: 0, loose: 0 }, reraiseLean: { tight: 0, loose: 0 }, betLean: { tight: 0, loose: 0 } }
   const offs: number[] = []
   const ons: number[] = []
+  let stealRate = 0
   for (const seed of seeds) {
     offs.push(runStrategy(name, hero.fn, hands, seed, depthBB, 1, { ...base, styleRead: config.strategy.heroStyle, styleTrackOnly: true }).bb100)
     const on = runStrategy(name, hero.fn, hands, seed, depthBB, 1, { ...base, styleRead: config.strategy.heroStyle })
     ons.push(on.bb100)
+    stealRate += (on.styleState.slow.stealChances > 0 ? on.styleState.slow.steals / on.styleState.slow.stealChances : 0) / seeds.length
     for (const k of ['looseness', 'reraiseLean', 'betLean'] as const) {
       reads[k].tight += on.styleReadStats[k].tight / on.styleReadStats.hands / seeds.length
       reads[k].loose += on.styleReadStats[k].loose / on.styleReadStats.hands / seeds.length
@@ -103,7 +107,7 @@ export function runStyleHero(name: string, hero: StyleHero, hands: number, seeds
   const ds = ons.map((x, i) => x - offs[i]!)
   const d = mean(ds)
   const se = ds.length > 1 ? Math.sqrt(ds.reduce((a, x) => a + (x - d) ** 2, 0) / (ds.length - 1) / ds.length) : NaN
-  return { name, off: mean(offs), on: mean(ons), delta: d, se, seeds: seeds.length, hands, reads }
+  return { name, off: mean(offs), on: mean(ons), delta: d, se, seeds: seeds.length, hands, reads, stealRate }
 }
 
 export const STYLE_SEEDS = [20260712, 999, 7, 4242, 11, 23, 101, 555, 31337, 2718, 1618, 8675309, 42, 1234, 777, 90210]
@@ -124,7 +128,7 @@ function main() {
   for (const [name, hero] of Object.entries(STYLE_HEROES)) {
     if (only && !only.some(o => (o.startsWith('=') ? name === o.slice(1) : name.startsWith(o)))) continue
     const r = runStyleHero(name, hero, hands, seeds, depth)
-    console.log(`${name.padEnd(28)} ${r.off.toFixed(1).padStart(8)} ${r.on.toFixed(1).padStart(9)} ${((r.delta >= 0 ? '+' : '') + r.delta.toFixed(1)).padStart(7)} ±${r.se.toFixed(1).padEnd(5)} ${pct(r.reads.looseness)}  ${pct(r.reads.reraiseLean)}  ${pct(r.reads.betLean)}`)
+    console.log(`${name.padEnd(28)} ${r.off.toFixed(1).padStart(8)} ${r.on.toFixed(1).padStart(9)} ${((r.delta >= 0 ? '+' : '') + r.delta.toFixed(1)).padStart(7)} ±${r.se.toFixed(1).padEnd(5)} ${pct(r.reads.looseness)}  ${pct(r.reads.reraiseLean)}  ${pct(r.reads.betLean)}  steal ${(r.stealRate * 100).toFixed(0)}%`)
   }
 }
 

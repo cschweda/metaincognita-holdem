@@ -282,7 +282,7 @@ export interface DecisionContext {
   tableReads?: TableReads
   // Set by decideBotAction from the hero profile's style read, already
   // scaled by how well this bot knows the hero. Callers do not set it.
-  heroStyle?: { looseness: number; reraiseLean: number; betLean: number }
+  heroStyle?: { looseness: number; reraiseLean: number; betLean: number; openLooseness: number }
 }
 
 export interface BotAction {
@@ -337,9 +337,10 @@ export function decideBotAction(profile: BotProfile, ctx: DecisionContext, consi
   // never steers a pot the hero is not driving.
   const style = heroProfile?.style
   if (style && readStrength > 0 && ctx.facingHeroBet === true
-    && (style.looseness !== 0 || style.reraiseLean !== 0 || style.betLean !== 0)) {
+    && (style.looseness !== 0 || style.reraiseLean !== 0 || style.betLean !== 0 || (style.openLooseness ?? 0) !== 0)) {
     ctx = { ...ctx, heroStyle: {
       looseness: style.looseness * readStrength,
+      openLooseness: (style.openLooseness ?? style.looseness) * readStrength,
       reraiseLean: style.reraiseLean * readStrength,
       betLean: style.betLean * readStrength,
     } }
@@ -760,6 +761,23 @@ function applyPostflopCommitRule(action: BotAction, ctx: DecisionContext): BotAc
   return total === action.amount ? action : { type: 'raise', amount: total }
 }
 
+/**
+ * How far the hero's style scales a bot's continuing range against the
+ * hero's raise: below 1 for a tight hero, above 1 for a loose one, 1 with no
+ * read. Facing a 3-bet or more, the hero's 3-bet rate carries most of it.
+ */
+function heroStylePreflopScale(ctx: DecisionContext, raiseLevel: number): number {
+  if (!ctx.heroStyle) return 1
+  const HS = STRAT.heroStyle
+  const lean = raiseLevel >= 2
+    ? HS.reraiseFromThreeBet * ctx.heroStyle.reraiseLean + (1 - HS.reraiseFromThreeBet) * ctx.heroStyle.looseness
+    : ctx.heroStyle.openLooseness
+  const weight = raiseLevel >= 2
+    ? (lean < 0 ? HS.preflopReraiseTight : HS.preflopReraiseLoose)
+    : (lean < 0 ? HS.preflopOpenTight : HS.preflopOpenLoose)
+  return 1 + weight * Math.max(-1, Math.min(1, lean))
+}
+
 function decidePreflopAction(profile: BotProfile, ctx: DecisionContext, rand: number): BotAction {
   return applyCommitRule(decidePreflopCore(profile, ctx, rand), ctx)
 }
@@ -790,7 +808,9 @@ function decidePreflopCore(profile: BotProfile, ctx: DecisionContext, rand: numb
     const scale = toCall <= bb ? 1
       : facingJam ? STRAT.preflop.shortJamCallScale
       : STRAT.preflop.shortReJamScale
-    if (handPct < shoveThreshold * scale) {
+    // A short stack reads the hero's raise like any other bot does: a tight
+    // hero's raise is called off lighter by nobody, a loose hero's by more
+    if (handPct < shoveThreshold * scale * heroStylePreflopScale(ctx, raiseLevel)) {
       return { type: 'raise', amount: chips + playerBet } // all-in
     }
     return { type: 'fold' }
@@ -844,15 +864,8 @@ function decidePreflopCore(profile: BotProfile, ctx: DecisionContext, rand: numb
   // each range by the same factor, so a 4-bet range narrows in proportion
   // instead of vanishing. Facing a 3-bet or more, the hero's 3-bet rate
   // carries most of the read.
-  if (ctx.heroStyle && toCall > 0) {
-    const HS = STRAT.heroStyle
-    const lean = raiseLevel >= 2
-      ? HS.reraiseFromThreeBet * ctx.heroStyle.reraiseLean + (1 - HS.reraiseFromThreeBet) * ctx.heroStyle.looseness
-      : ctx.heroStyle.looseness
-    const weight = raiseLevel >= 2
-      ? (lean < 0 ? HS.preflopReraiseTight : HS.preflopReraiseLoose)
-      : (lean < 0 ? HS.preflopOpenTight : HS.preflopOpenLoose)
-    const scale = 1 + weight * Math.max(-1, Math.min(1, lean))
+  if (toCall > 0) {
+    const scale = heroStylePreflopScale(ctx, raiseLevel)
     if (scale !== 1) {
       handPct = Math.min(1, handPct / scale)
       rawHandPct = Math.min(1, rawHandPct / scale)

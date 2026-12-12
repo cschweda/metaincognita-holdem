@@ -41,10 +41,15 @@ export interface HeroStyleConfig {
   minThreeBetChances: number     // 3-bet chances needed before the re-raise read counts
   minPostflopActions: number     // postflop actions needed before the bet-frequency read counts
   minShownBets: number           // showdowns after betting needed before the showdown read counts
+  minStealChances: number        // first-in chances in late position needed before the steal read counts
+  stealHalfLifeChances: number   // steal chances are rare, so they age per chance, not per hand: long horizon
+  fastStealHalfLifeChances: number // ...and short horizon
   vpip: StyleBand                // share of hands the hero puts money in by choice
   threeBet: StyleBand            // share of 3-bet chances the hero takes
   postflopAgg: StyleBand         // bets and raises as a share of the hero's postflop actions
   shownWeak: StyleBand           // share of shown bets that were NOT two pair or better
+  steal: StyleBand               // share of first-in chances in late position the hero raises (loose side only)
+  stealNormal: number            // steal rate up to which a tight read holds in full in a steal seat
   shownWeight: number            // 0..1 — how much the showdown read outweighs bet frequency
 }
 
@@ -55,9 +60,11 @@ export interface StyleCounters {
   threeBets: number
   postflopAggressive: number   // bets and raises after the flop
   postflopPassive: number      // checks and calls after the flop
+  stealChances: number         // folded to the hero in late position
+  steals: number               // ...and the hero raised
 }
 const emptyCounters = (): StyleCounters =>
-  ({ hands: 0, voluntary: 0, threeBetChances: 0, threeBets: 0, postflopAggressive: 0, postflopPassive: 0 })
+  ({ hands: 0, voluntary: 0, threeBetChances: 0, threeBets: 0, postflopAggressive: 0, postflopPassive: 0, stealChances: 0, steals: 0 })
 
 export interface HeroStyleState {
   slow: StyleCounters
@@ -78,12 +85,24 @@ export interface HeroStyleAction {
   type: 'fold' | 'check' | 'call' | 'raise'
   /** Preflop: raises made before this action (1 = facing an open). */
   preflopRaisesBefore?: number
+  /** Preflop: nobody has raised or called and the hero is in a steal seat (see isStealSeat): folded to the hero. */
+  firstInLate?: boolean
 }
 
 /** Record one action of the hero's. */
-export function noteHeroStyleAction(s: HeroStyleState, a: HeroStyleAction): void {
+export function noteHeroStyleAction(s: HeroStyleState, a: HeroStyleAction, cfg?: Pick<HeroStyleConfig, 'stealHalfLifeChances' | 'fastStealHalfLifeChances'>): void {
   if (a.street === 'preflop') {
     if (a.type === 'call' || a.type === 'raise') s.handVoluntary = true
+    if (a.firstInLate) {
+      // A seat-and-situation that comes up one hand in six: aged per chance,
+      // so the short horizon always holds a usable sample
+      const lives = [cfg?.stealHalfLifeChances ?? 40, cfg?.fastStealHalfLifeChances ?? 10]
+      ;[s.slow, s.fast].forEach((c, i) => {
+        const keep = Math.pow(0.5, 1 / Math.max(lives[i]!, 1))
+        c.stealChances = c.stealChances * keep + 1
+        c.steals = c.steals * keep + (a.type === 'raise' ? 1 : 0)
+      })
+    }
     if (a.preflopRaisesBefore === 1) {
       for (const c of [s.slow, s.fast]) {
         c.threeBetChances++
@@ -135,15 +154,25 @@ export interface HeroStyleRead {
   reraiseLean: number
   /** Betting after the flop: −1 (bets mean a hand) … +1 (bets mean little). */
   betLean: number
+  /** Raising first-in from late position: 0 (normal) … +1 (every time). Never negative. */
+  stealLean: number
+  /**
+   * Hands played as it applies to the hero's OPEN this hand (styleForHand):
+   * in a steal seat the steal rate takes part. Absent means `looseness`.
+   * Only the answer to an open uses it: a 3-bet or a postflop bet from the
+   * button says nothing about stealing.
+   */
+  openLooseness?: number
   vpip: number | null
   threeBetRate: number | null
   postflopAggression: number | null
   shownWeakShare: number | null
+  stealRate: number | null
 }
 
 export const NO_STYLE_READ: HeroStyleRead = {
-  looseness: 0, reraiseLean: 0, betLean: 0,
-  vpip: null, threeBetRate: null, postflopAggression: null, shownWeakShare: null,
+  looseness: 0, reraiseLean: 0, betLean: 0, stealLean: 0,
+  vpip: null, threeBetRate: null, postflopAggression: null, shownWeakShare: null, stealRate: null,
 }
 
 const clamp = (x: number, lo: number, hi: number) => Math.min(hi, Math.max(lo, x))
@@ -169,13 +198,14 @@ export function agree(a: number, b: number): number {
   return 0
 }
 
-interface Rates { vpip: number | null; threeBetRate: number | null; postflopAggression: number | null }
+interface Rates { vpip: number | null; threeBetRate: number | null; postflopAggression: number | null; stealRate: number | null }
 function rates(c: StyleCounters, cfg: HeroStyleConfig, share: number): Rates {
   const acts = c.postflopAggressive + c.postflopPassive
   return {
     vpip: c.hands >= cfg.minHands * share ? c.voluntary / c.hands : null,
     threeBetRate: c.threeBetChances >= cfg.minThreeBetChances * share ? c.threeBets / c.threeBetChances : null,
     postflopAggression: acts >= cfg.minPostflopActions * share ? c.postflopAggressive / acts : null,
+    stealRate: c.stealChances >= cfg.minStealChances * share ? c.steals / c.stealChances : null,
   }
 }
 
@@ -194,6 +224,8 @@ export function readHeroStyle(s: HeroStyleState, cfg: HeroStyleConfig, scale = 1
 
   const looseness = lean(slow.vpip, fast.vpip, vpipBand)
   const reraiseLean = lean(slow.threeBetRate, fast.threeBetRate, threeBetBand)
+  // Stealing: the band is not scaled, since it is already a rate per chance
+  const stealLean = Math.max(0, lean(slow.stealRate, fast.stealRate, cfg.steal))
 
   // After the flop, what the hero shows down outranks how often they bet:
   // frequency can be padded with free checks, cards shown cannot. Shown
@@ -212,7 +244,34 @@ export function readHeroStyle(s: HeroStyleState, cfg: HeroStyleConfig, scale = 1
     betLean = clamp((1 - cfg.shownWeight) * freqLean + cfg.shownWeight * trusted, -1, 1)
   }
 
-  return { looseness, reraiseLean, betLean, vpip: slow.vpip, threeBetRate: slow.threeBetRate, postflopAggression: slow.postflopAggression, shownWeakShare }
+  return { looseness, reraiseLean, betLean, stealLean, stealRate: slow.stealRate, vpip: slow.vpip, threeBetRate: slow.threeBetRate, postflopAggression: slow.postflopAggression, shownWeakShare }
+}
+
+/** Seats a steal is made from: the cutoff and the button. Not counted three-handed or fewer, where every seat is late. */
+export function isStealSeat(position: string | undefined, players: number): boolean {
+  if (players < 4) return false
+  return position === 'CO' || position === 'BTN' || position === 'D' || position === 'D/BTN'
+}
+
+/**
+ * The read as it applies to this hand. A hero who raises nearly every pot
+ * folded to them in late position can still play few hands overall and read
+ * "tight" (the probe's steal-fold hero was read tight on every hand and
+ * was paid 1.6 bb/100 in extra folds). In a steal seat, the answer to the
+ * hero's open (and only that: `openLooseness`) uses the steal rate:
+ *
+ *  - above the steal band, the steal read stands in if it is the looser;
+ *  - between `stealNormal` and the band, a tight read fades out in
+ *    proportion, so there is no step from "tight" to "loose" at one rate.
+ */
+export function styleForHand(r: HeroStyleRead, heroInStealSeat: boolean, cfg?: Pick<HeroStyleConfig, 'steal' | 'stealNormal'>): HeroStyleRead {
+  if (!heroInStealSeat || r.stealRate === null) return r
+  let open = r.looseness
+  if (open < 0 && cfg && cfg.steal.loose > cfg.stealNormal) {
+    open *= clamp((cfg.steal.loose - r.stealRate) / (cfg.steal.loose - cfg.stealNormal), 0, 1)
+  }
+  if (r.stealLean > 0 && r.stealLean > open) open = r.stealLean
+  return open === r.looseness ? r : { ...r, openLooseness: open }
 }
 
 export interface HeroImage {
@@ -235,6 +294,7 @@ export function describeHeroImage(r: HeroStyleRead): HeroImage | null {
   if (r.looseness > 0) lines.push(`You play a lot of hands${pct(r.vpip)}: your raises are called and re-raised with more.`)
   if (r.reraiseLean < 0) lines.push(`You rarely 3-bet${pct(r.threeBetRate)}: your 3-bets are given credit.`)
   if (r.reraiseLean > 0) lines.push(`You 3-bet often${pct(r.threeBetRate)}: your 3-bets are continued against more.`)
+  if (r.stealLean > 0) lines.push(`You raise most pots folded to you in late position${pct(r.stealRate)}: those raises are defended against more.`)
   if (r.betLean < 0) lines.push('Your bets have meant a hand: they are called less.')
   if (r.betLean > 0) lines.push('Your bets have often been light: they are called more.')
   if (lines.length === 0) return null
@@ -242,6 +302,7 @@ export function describeHeroImage(r: HeroStyleRead): HeroImage | null {
     : r.looseness > 0 ? 'Loose'
       : r.betLean < 0 ? 'Honest bets'
         : r.betLean > 0 ? 'Light bets'
-          : r.reraiseLean < 0 ? 'Rare 3-bets' : 'Frequent 3-bets'
+          : r.reraiseLean < 0 ? 'Rare 3-bets'
+            : r.reraiseLean > 0 ? 'Frequent 3-bets' : 'Steals a lot'
   return { label, lines }
 }

@@ -1,16 +1,114 @@
 <script setup lang="ts">
 /**
- * Hand history replay viewer — deterministic step-by-step playback of
- * PokerStars-format hands. All cards face-up. No interaction.
- * Accepts paste input or ?hand= query param.
+ * Hand review and replay.
+ *
+ * Opens on the hands of the current session: a list with a plain-words title
+ * for each hand, filters, stars, and for any hand a street-by-street
+ * breakdown (board, pot going into the street, every action, the coach's
+ * note on the hero's decisions). Any of them can be replayed step by step
+ * on the table, all cards face up.
+ *
+ * A PokerStars hand history can be pasted instead (second tab), or passed
+ * as ?hand=. ?n=12 opens the session's hand 12.
  */
 import { parsePokerStarsHand, parseMultipleHands } from '~/utils/pokerStarsParser'
 import type { PSHandHistory, PSAction } from '~/utils/pokerStarsParser'
 import type { Card } from '~/utils/cards'
 import { displayCard } from '~/utils/cards'
+import config from '@config'
+import { signedMoney } from '~/utils/chipFormat'
+import {
+  readStoredSession, readStars, starKey, STARS_KEY, handTitle, buildHandReview, matchesFilter, coachDiffers,
+  readDisplayCards, REVIEW_FILTERS,
+} from '~/utils/handReview'
+import type { ReviewSession, ReviewHand, ReviewFilter, HandReview } from '~/utils/handReview'
 
 defineOptions({ name: 'replay-hand' })
-useHead({ title: 'Hand Replay Viewer' })
+useHead({ title: 'Hand Review' })
+
+// ─── The session's hands ──────────────────────────────────
+const tab = ref<'session' | 'paste'>('session')
+const reviewSession = ref<ReviewSession | null>(null)
+const filter = ref<ReviewFilter>('all')
+const stars = ref(new Set<string>())
+const openHand = ref<number | null>(null)
+// Where the replay viewer was opened from, so Back returns there
+const viewingFrom = ref<'session' | 'paste'>('paste')
+
+const stake = computed(() => {
+  const s = config.stakes.find(x => x.level === reviewSession.value?.stakeLevel)
+  return { sb: s?.sb ?? 1, bb: s?.bb ?? 2 }
+})
+const isStarred = (h: ReviewHand) => !!reviewSession.value && stars.value.has(starKey(reviewSession.value.id, h.handNumber))
+const filterCtx = computed(() => ({ bb: stake.value.bb, starred: isStarred }))
+
+// Newest first: the hand just played is the one most often wanted
+const allHands = computed(() => [...(reviewSession.value?.hands ?? [])].reverse())
+const shownHands = computed(() => allHands.value.filter(h => matchesFilter(h, filter.value, filterCtx.value)))
+const filterCounts = computed(() => {
+  const out = {} as Record<ReviewFilter, number>
+  for (const f of REVIEW_FILTERS) out[f.id] = allHands.value.filter(h => matchesFilter(h, f.id, filterCtx.value)).length
+  return out
+})
+const sessionNet = computed(() => allHands.value.reduce((a, h) => a + h.profit, 0))
+
+// The breakdown is built when a hand is opened, and kept
+const reviews = new Map<number, HandReview | null>()
+function reviewOf(h: ReviewHand): HandReview | null {
+  if (!reviews.has(h.handNumber)) reviews.set(h.handNumber, buildHandReview(h, stake.value))
+  return reviews.get(h.handNumber) ?? null
+}
+// Only the decisions the coach would have played differently get a note:
+// "same as the coach" on every line is noise (the row's badge has the count)
+const notesFor = (h: ReviewHand, street: string) => h.coach?.filter(n => n.street === street && n.grade !== 'match') ?? []
+function coachSummary(h: ReviewHand): string {
+  if (!h.coach?.length) return ''
+  const same = h.coach.filter(n => n.grade === 'match').length
+  return `${same} of ${h.coach.length} with the coach`
+}
+
+function loadSession() {
+  let raw: string | null = null
+  let rawStars: string | null = null
+  try { raw = localStorage.getItem('holdem-session-stats'); rawStars = localStorage.getItem(STARS_KEY) } catch { /* storage blocked: nothing to show */ }
+  reviewSession.value = readStoredSession(raw)
+  stars.value = readStars(rawStars)
+  reviews.clear()
+}
+function toggleStar(h: ReviewHand) {
+  if (!reviewSession.value) return
+  const key = starKey(reviewSession.value.id, h.handNumber)
+  const next = new Set(stars.value)
+  if (next.has(key)) next.delete(key); else next.add(key)
+  stars.value = next
+  try { localStorage.setItem(STARS_KEY, JSON.stringify([...next])) } catch { /* not saved; still shown */ }
+}
+// Arrow keys move between the two tabs, and the focus goes with them
+function switchTab(to: 'session' | 'paste') {
+  tab.value = to
+  nextTick(() => document.getElementById(`tab-${to}`)?.focus())
+}
+function toggleOpen(h: ReviewHand) {
+  openHand.value = openHand.value === h.handNumber ? null : h.handNumber
+}
+
+/** Replay a session hand on the table. Prev/Next then walk the hands the list is showing. */
+function replaySessionHand(h: ReviewHand) {
+  const list: PSHandHistory[] = []
+  let at = 0
+  for (const x of shownHands.value) {
+    const r = reviewOf(x)
+    if (!r) continue
+    if (x.handNumber === h.handNumber) at = list.length
+    list.push(r.parsed)
+  }
+  if (!list.length) return
+  parsedHands.value = list
+  selectedHandIndex.value = at
+  viewingFrom.value = 'session'
+  phase.value = 'viewing'
+  nextTick(() => { resetPlayback(); applyStep(0) })
+}
 
 interface PlaybackStep {
   type: 'blind' | 'deal' | 'action' | 'street' | 'showdown' | 'refund' | 'award'
@@ -215,6 +313,7 @@ function parseAndLoad() {
 
   parsedHands.value = successful.map(r => r.hand!)
   selectedHandIndex.value = 0
+  viewingFrom.value = 'paste'
   phase.value = 'viewing'
   nextTick(() => { resetPlayback(); applyStep(0) })
 }
@@ -227,6 +326,7 @@ function selectHand(idx: number) {
 
 function backToInput() {
   stopPlayback()
+  tab.value = viewingFrom.value
   phase.value = 'input'
 }
 
@@ -244,9 +344,30 @@ async function loadSample() {
 
 // ─── Query param / mount ──────────────────────────────────
 
+function openFromQuery() {
+  const route = useRoute()
+  const n = Number(route.query.n)
+  if (Number.isInteger(n) && n > 0 && reviewSession.value?.hands.some(h => h.handNumber === n)) {
+    stopPlayback()
+    phase.value = 'input'
+    tab.value = 'session'
+    filter.value = 'all'
+    openHand.value = n
+    // Bring the hand into view and put the keyboard on it
+    nextTick(() => {
+      const row = document.getElementById(`hand-${n}`)
+      row?.scrollIntoView({ block: 'center' })
+      row?.querySelector<HTMLElement>('[aria-expanded]')?.focus({ preventScroll: true })
+    })
+  }
+}
 onMounted(() => {
+  loadSession()
+  if (!reviewSession.value?.hands.length) tab.value = 'paste'
+  openFromQuery()
   const route = useRoute()
   if (route.query.hand) {
+    tab.value = 'paste'
     // Hand-crafted/shared URLs can carry malformed escapes ("?hand=%") —
     // decodeURIComponent throws URIError and would abort the whole mount.
     try {
@@ -356,41 +477,228 @@ const playerAnalyses = computed<PlayerAnalysis[]>(() => {
 
 <template>
   <div class="min-h-screen bg-[#0a0a0f] text-gray-200">
-    <!-- Input phase -->
-    <div v-if="phase === 'input'" class="max-w-3xl mx-auto px-4 py-8">
-      <div class="flex items-center justify-between mb-6">
+    <!-- Review: the session's hands, or a pasted history -->
+    <div v-if="phase === 'input'" class="max-w-5xl mx-auto px-4 py-6">
+      <div class="flex flex-wrap items-center justify-between gap-3 mb-4">
         <div>
-          <h1 class="text-2xl font-bold text-white">Hand History Replay</h1>
-          <p class="text-gray-500 text-sm mt-1">Paste a PokerStars hand history, or this app's PokerStars-format export, to watch it play out visually.</p>
+          <h1 class="text-2xl font-bold text-white">Hand Review</h1>
+          <p class="text-gray-400 text-sm mt-1">
+            Every hand of this session, street by street. Open one to read it, or replay it on the table.
+          </p>
         </div>
         <NuxtLink to="/">
-          <UButton variant="outline" color="neutral" size="sm" icon="i-lucide-arrow-left">Back</UButton>
+          <UButton variant="outline" color="neutral" size="sm" icon="i-lucide-arrow-left">Back to the table</UButton>
         </NuxtLink>
       </div>
 
-      <textarea
-        v-model="inputText"
-        class="w-full h-64 bg-gray-900 border border-gray-700 rounded-xl p-4 text-xs font-mono text-gray-300 placeholder-gray-600 focus:outline-none focus:border-green-500/50 resize-y"
-        placeholder="Paste a PokerStars hand history here...
+      <div class="flex gap-1 border-b border-gray-800 mb-4" role="tablist" aria-label="Where the hands come from">
+        <button
+          v-for="t in ([{ id: 'session', label: 'This session' }, { id: 'paste', label: 'Paste a hand history' }] as const)"
+          :key="t.id"
+          :id="`tab-${t.id}`"
+          role="tab"
+          :aria-selected="tab === t.id"
+          :aria-controls="`panel-${t.id}`"
+          :tabindex="tab === t.id ? 0 : -1"
+          @keydown.left.prevent="switchTab(t.id === 'session' ? 'paste' : 'session')"
+          @keydown.right.prevent="switchTab(t.id === 'session' ? 'paste' : 'session')"
+          class="px-3 py-2 text-sm font-semibold border-b-2 -mb-px transition-colors"
+          :class="tab === t.id ? 'border-emerald-400 text-white' : 'border-transparent text-gray-400 hover:text-gray-200'"
+          @click="tab = t.id"
+        >
+          {{ t.label }}
+          <span v-if="t.id === 'session' && allHands.length" class="ml-1 text-xs font-normal text-gray-400">{{ allHands.length }}</span>
+        </button>
+      </div>
+
+      <!-- This session -->
+      <div v-if="tab === 'session'" id="panel-session" role="tabpanel" aria-labelledby="tab-session">
+        <div v-if="!allHands.length" class="rounded-xl border border-gray-800 bg-gray-900/60 px-6 py-10 text-center">
+          <p class="text-gray-200 font-semibold">No hands in this session yet.</p>
+          <p class="text-gray-400 text-sm mt-1">Play a hand at the table and it appears here. You can also paste a PokerStars hand history.</p>
+          <div class="flex justify-center gap-3 mt-4">
+            <NuxtLink to="/"><UButton color="primary">Go to the table</UButton></NuxtLink>
+            <UButton variant="outline" color="neutral" @click="tab = 'paste'">Paste a hand history</UButton>
+          </div>
+        </div>
+
+        <template v-else>
+          <!-- Session line and filters -->
+          <div class="flex flex-wrap items-center gap-x-4 gap-y-2 mb-3 text-sm">
+            <span class="text-gray-300">{{ allHands.length }} {{ allHands.length === 1 ? 'hand' : 'hands' }}</span>
+            <span class="font-mono font-semibold" :class="sessionNet > 0 ? 'text-green-400' : sessionNet < 0 ? 'text-red-400' : 'text-gray-300'">{{ signedMoney(sessionNet) }}</span>
+            <span class="text-gray-400">${{ stake.sb }}/${{ stake.bb }}</span>
+          </div>
+          <div class="flex flex-wrap gap-1.5 mb-4" role="group" aria-label="Filter hands">
+            <button
+              v-for="f in REVIEW_FILTERS"
+              :key="f.id"
+              :title="f.hint"
+              :aria-pressed="filter === f.id"
+              class="rounded-full border px-3 py-1 text-xs font-semibold transition-colors"
+              :class="filter === f.id
+                ? 'border-emerald-400/60 bg-emerald-500/15 text-emerald-200'
+                : 'border-gray-700 bg-gray-900 text-gray-300 hover:border-gray-500'"
+              @click="filter = f.id"
+            >
+              {{ f.label }} <span class="font-normal opacity-70">{{ filterCounts[f.id] }}</span>
+            </button>
+          </div>
+
+          <p v-if="!shownHands.length" class="rounded-xl border border-gray-800 bg-gray-900/60 px-4 py-6 text-center text-sm text-gray-400">
+            No hands match this filter.
+          </p>
+
+          <ul class="space-y-2">
+            <li
+              v-for="h in shownHands"
+              :id="`hand-${h.handNumber}`"
+              :key="h.handNumber"
+              class="rounded-xl border bg-gray-900/70"
+              :class="openHand === h.handNumber ? 'border-emerald-500/40' : 'border-gray-800'"
+            >
+              <!-- The hand in one line -->
+              <div class="flex items-center gap-2 px-3 py-2.5">
+                <button
+                  class="shrink-0 rounded p-1 hover:bg-gray-800"
+                  :aria-pressed="isStarred(h)"
+                  :aria-label="`Star hand ${h.handNumber}`"
+                  @click="toggleStar(h)"
+                >
+                  <UIcon name="i-lucide-star" class="size-4 block" :class="isStarred(h) ? 'text-yellow-400' : 'text-gray-500'" />
+                </button>
+                <button
+                  class="flex flex-1 min-w-0 flex-wrap items-center gap-x-3 gap-y-1 text-left"
+                  :aria-expanded="openHand === h.handNumber"
+                  :aria-controls="openHand === h.handNumber ? `hand-${h.handNumber}-detail` : undefined"
+                  @click="toggleOpen(h)"
+                >
+                  <span class="w-10 shrink-0 font-mono text-xs text-gray-400">#{{ h.handNumber }}</span>
+                  <span class="w-12 shrink-0 text-[0.65rem] font-bold uppercase tracking-wide text-gray-400">{{ h.position }}</span>
+                  <MiniCards :cards="readDisplayCards(h.holeCards)" />
+                  <!-- On a phone the title takes its own line under the cards and the result -->
+                  <span class="order-last basis-full text-sm text-gray-100 sm:order-none sm:min-w-0 sm:flex-1 sm:basis-48">{{ handTitle(h) }}</span>
+                  <span v-if="h.board" class="hidden md:inline"><MiniCards :cards="readDisplayCards(h.board)" /></span>
+                  <span
+                    v-if="h.coach?.length"
+                    class="hidden sm:inline rounded px-1.5 py-0.5 text-[0.65rem] font-semibold"
+                    :class="coachDiffers(h) ? 'bg-amber-500/15 text-amber-300' : 'bg-gray-800 text-gray-300'"
+                  >{{ coachDiffers(h) ? `Coach differed ${coachDiffers(h)}×` : coachSummary(h) }}</span>
+                  <span
+                    class="ml-auto w-16 shrink-0 text-right font-mono text-sm font-semibold sm:ml-0"
+                    :class="h.profit > 0 ? 'text-green-400' : h.profit < 0 ? 'text-red-400' : 'text-gray-400'"
+                  >{{ signedMoney(h.profit) }}</span>
+                  <UIcon :name="openHand === h.handNumber ? 'i-lucide-chevron-up' : 'i-lucide-chevron-down'" class="size-4 shrink-0 text-gray-400" />
+                </button>
+              </div>
+
+              <!-- Street by street -->
+              <div v-if="openHand === h.handNumber" :id="`hand-${h.handNumber}-detail`" class="border-t border-gray-800 px-3 py-3">
+                <template v-if="reviewOf(h)">
+                  <div class="grid gap-2 sm:grid-cols-2 lg:grid-cols-4">
+                    <section
+                      v-for="st in reviewOf(h)!.streets"
+                      :key="st.name"
+                      class="rounded-lg border border-gray-800 bg-gray-950/60 p-2.5"
+                      :aria-label="st.label"
+                    >
+                      <header class="mb-1.5 flex items-center justify-between gap-2">
+                        <span class="text-xs font-bold uppercase tracking-wider text-cyan-300">{{ st.label }}</span>
+                        <MiniCards v-if="st.newCards.length" :cards="st.newCards" />
+                      </header>
+                      <div class="mb-1.5 text-[0.7rem] text-gray-400">
+                        <template v-if="st.name === 'preflop'">{{ st.playersIn }} players dealt in</template>
+                        <template v-else>Pot <span class="font-mono text-yellow-300">${{ st.potBefore }}</span> · {{ st.playersIn }} {{ st.playersIn === 1 ? 'player' : 'players' }}</template>
+                      </div>
+                      <ol class="space-y-0.5">
+                        <li
+                          v-for="(a, ai) in st.actions"
+                          :key="ai"
+                          class="text-xs"
+                          :class="a.isHero ? 'font-semibold text-emerald-300' : a.kind === 'fold' ? 'text-gray-400' : 'text-gray-200'"
+                        >
+                          {{ a.isHero ? 'You' : a.player }} {{ a.text }}
+                        </li>
+                        <li v-if="!st.actions.length" class="text-xs text-gray-400">No betting on this street.</li>
+                      </ol>
+                      <!-- The coach on the hero's decisions on this street -->
+                      <div
+                        v-for="(n, ni) in notesFor(h, st.name)"
+                        :key="`n${ni}`"
+                        class="mt-1.5 rounded border px-2 py-1 text-[0.7rem]"
+                        :class="n.grade === 'differs' ? 'border-amber-500/30 bg-amber-500/10 text-amber-200'
+                          : n.grade === 'close' ? 'border-sky-500/30 bg-sky-500/10 text-sky-200'
+                            : 'border-gray-700 bg-gray-800/60 text-gray-300'"
+                      >
+                        <span class="font-semibold">Coach:</span> {{ n.played }}. {{ n.text }}
+                      </div>
+                    </section>
+                  </div>
+
+                  <!-- How it ended -->
+                  <div class="mt-2 rounded-lg border border-gray-800 bg-gray-950/60 p-2.5">
+                    <div class="mb-1.5 flex flex-wrap items-center gap-x-3 text-xs">
+                      <span class="font-bold uppercase tracking-wider text-cyan-300">Result</span>
+                      <span class="text-gray-400">Pot <span class="font-mono text-yellow-300">${{ reviewOf(h)!.totalPot }}</span></span>
+                      <span v-for="r in reviewOf(h)!.returned" :key="r.player" class="text-gray-400">${{ r.amount }} uncalled, returned to {{ r.player }}</span>
+                    </div>
+                    <div class="flex flex-wrap gap-x-5 gap-y-1">
+                      <div
+                        v-for="p in reviewOf(h)!.players"
+                        :key="p.name"
+                        class="flex items-center gap-1.5 text-xs"
+                        :class="p.folded ? 'text-gray-400' : 'text-gray-100'"
+                      >
+                        <MiniCards :cards="p.cards" :dim="p.folded" />
+                        <span :class="{ 'font-semibold text-emerald-300': p.isHero && !p.folded }">{{ p.isHero ? 'You' : p.name }}</span>
+                        <span class="text-gray-400">{{ p.position }}</span>
+                        <span v-if="p.folded">folded</span>
+                        <span v-else-if="p.hand">{{ p.hand }}</span>
+                        <span v-if="p.won > 0" class="font-mono font-semibold text-green-400">+${{ p.won }}</span>
+                      </div>
+                    </div>
+                  </div>
+
+                  <div class="mt-3 flex flex-wrap items-center gap-2">
+                    <UButton color="primary" size="sm" icon="i-lucide-play" @click="replaySessionHand(h)">Replay on the table</UButton>
+                    <span class="text-xs text-gray-400">Step through it action by action, all cards face up.</span>
+                  </div>
+                </template>
+                <p v-else class="text-sm text-gray-400">This hand was saved without its seats, so it cannot be broken down.</p>
+              </div>
+            </li>
+          </ul>
+        </template>
+      </div>
+
+      <!-- Paste a history -->
+      <div v-else id="panel-paste" role="tabpanel" aria-labelledby="tab-paste">
+        <p class="text-gray-400 text-sm mb-3">Paste a PokerStars hand history, or this app's PokerStars-format export, to watch it play out.</p>
+        <textarea
+          v-model="inputText"
+          aria-label="PokerStars hand history"
+          class="w-full h-64 bg-gray-900 border border-gray-700 rounded-xl p-4 text-xs font-mono text-gray-300 placeholder-gray-500 focus:outline-none focus:border-green-500/50 resize-y"
+          placeholder="Paste a PokerStars hand history here...
 
 PokerStars Hand #1: Hold'em No Limit ($1/$2) - 2026-04-01 12:00:00 ET
 Table 'Holdem Simulator' 6-max Seat #1 is the button
 Seat 1: Player1 ($200 in chips)
 ..."
-      />
+        />
 
-      <div v-if="parseError" class="mt-3 bg-red-900/20 border border-red-800/30 rounded-lg px-4 py-3 text-sm text-red-400">
-        {{ parseError }}
-      </div>
+        <div v-if="parseError" class="mt-3 bg-red-900/20 border border-red-800/30 rounded-lg px-4 py-3 text-sm text-red-400">
+          {{ parseError }}
+        </div>
 
-      <div class="flex items-center gap-3 mt-4">
-        <UButton color="primary" size="lg" @click="parseAndLoad">
-          Load &amp; Replay
-        </UButton>
-        <UButton variant="outline" color="neutral" size="lg" @click="loadSample">
-          Load Sample Hands
-        </UButton>
-        <span class="text-xs text-gray-600">Supports single or multiple hands. All cards shown face-up.</span>
+        <div class="flex flex-wrap items-center gap-3 mt-4">
+          <UButton color="primary" size="lg" @click="parseAndLoad">
+            Load &amp; Replay
+          </UButton>
+          <UButton variant="outline" color="neutral" size="lg" @click="loadSample">
+            Load Sample Hands
+          </UButton>
+          <span class="text-xs text-gray-400">Supports single or multiple hands. All cards shown face-up.</span>
+        </div>
       </div>
     </div>
 

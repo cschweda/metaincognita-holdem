@@ -21,7 +21,7 @@ const c = (rank: number, suit: Card['suit']): Card => ({ rank, suit })
 const profile: BotProfile = { vpip: 0.25, pfr: 0.2, aggression: 1.1, bluffFreq: 0.14, creativeFreq: 0.06, threeBetFreq: 0.08, fourBetFreq: 0.04 }
 
 const read = (r: Partial<HeroStyleRead>): HeroStyleRead =>
-  ({ looseness: 0, reraiseLean: 0, betLean: 0, vpip: null, threeBetRate: null, postflopAggression: null, shownWeakShare: null, ...r })
+  ({ looseness: 0, reraiseLean: 0, betLean: 0, stealLean: 0, vpip: null, threeBetRate: null, postflopAggression: null, shownWeakShare: null, stealRate: null, ...r })
 const hero = (style: HeroStyleRead | undefined, extra: Partial<HeroProfile> = {}): HeroProfile =>
   ({ vpip: 0, foldTo3Bet: 0, foldToCbet: 0, aggression: 1, handsTracked: 0, style, ...extra })
 
@@ -235,5 +235,38 @@ describe('the configured weights are bounded', () => {
     expect(HS.fastHalfLifeHands).toBeLessThan(HS.halfLifeHands)
     expect(HS.fastSampleShare).toBeGreaterThan(0)
     expect(HS.fastSampleShare).toBeLessThanOrEqual(1)
+  })
+})
+
+describe('a short-stacked bot reads the hero too (under pushFoldBB it only shoves or folds)', () => {
+  // 10bb behind, facing a 2.5bb open
+  const shortVsOpen: Make = (i, facingHeroBet) => ({
+    street: 'preflop', toCall: 5, pot: 8, currentBet: 5, playerBet: 0, chips: 20, bb: 2,
+    numActivePlayers: 6, raiseLevel: 1, position: 'BTN', holeCards: dealt(i), rng: mulberry32(31000 + i), facingHeroBet,
+  })
+  const shoveRate = (as: BotAction[]) => as.filter(a => a.type === 'raise').length / as.length
+
+  it('the spot is push/fold: nothing is called', () => {
+    expect(config.strategy.preflop.pushFoldBB).toBeGreaterThan(10)
+    expect(actions(shortVsOpen, undefined).every(a => a.type === 'raise' || a.type === 'fold')).toBe(true)
+  })
+  it('no read, a neutral read, or another player\'s raise: identical', () => {
+    const none = actions(shortVsOpen, undefined, true, 3000)
+    expect(actions(shortVsOpen, hero(read({})), true, 3000)).toEqual(none)
+    expect(actions(shortVsOpen, hero(TIGHT), false, 3000)).toEqual(actions(shortVsOpen, undefined, false, 3000))
+    expect(actions(shortVsOpen, hero(LOOSE), 'absent', 3000)).toEqual(actions(shortVsOpen, undefined, 'absent', 3000))
+  })
+  it('a tight hero\'s raise is shoved over with fewer hands, a loose hero\'s with more, each within its weight', () => {
+    const base = shoveRate(actions(shortVsOpen, undefined))
+    const tight = shoveRate(actions(shortVsOpen, hero(read({ looseness: -1 }))))
+    const loose = shoveRate(actions(shortVsOpen, hero(read({ looseness: 1 }))))
+    expect(tight).toBeLessThan(base)
+    expect(tight / base).toBeGreaterThan(1 - HS.preflopOpenTight - 0.08)
+    expect(loose).toBeGreaterThan(base)
+    expect(loose / base).toBeLessThan(1 + HS.preflopOpenLoose + 0.08)
+  })
+  it('aces are shoved whatever the read', () => {
+    const aces: Make = (i, f) => ({ ...shortVsOpen(i, f), holeCards: [c(14, 'spades'), c(14, 'hearts')] })
+    expect(actions(aces, hero(TIGHT), true, 500).every(a => a.type === 'raise')).toBe(true)
   })
 })

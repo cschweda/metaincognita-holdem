@@ -384,12 +384,17 @@ export default {
       fastHalfLifeHands: 30,          // a read needs the last few dozen hands to agree with the long run
       fastSampleShare: 0.4,
       showdownHalfLifeHands: 400,
-      minHands: 25, minThreeBetChances: 12, minPostflopActions: 25, minShownBets: 12,
+      minHands: 25, minThreeBetChances: 12, minPostflopActions: 25, minShownBets: 12, minStealChances: 10, stealHalfLifeChances: 40, fastStealHalfLifeChances: 10,
       perSeatScale: 0.12,            // preflop bands widen 12% for each seat short of 8
       vpip: { tightFull: 0.10, tight: 0.16, loose: 0.25, looseFull: 0.38 },
       threeBet: { tightFull: 0.015, tight: 0.035, loose: 0.10, looseFull: 0.18 },
       postflopAgg: { tightFull: 0.05, tight: 0.15, loose: 0.42, looseFull: 0.70 },
       shownWeak: { tightFull: 0.12, tight: 0.25, loose: 0.62, looseFull: 0.80 },
+      // First-in raises from the cutoff and button. Only the loose side is read.
+      steal: { tightFull: 0, tight: 0, loose: 0.60, looseFull: 0.85 },
+      // In a steal seat a tight read on hands played fades as the steal rate
+      // climbs from this (normal: 22% to 49% measured) to the band's start
+      stealNormal: 0.40,
       shownWeight: 0.6,
       // What a full read (lean ±1) does:
       // (tight and loose are separate so each side is measured on its own)
