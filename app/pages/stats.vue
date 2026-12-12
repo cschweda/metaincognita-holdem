@@ -643,7 +643,7 @@ const profitTrendClass = computed(() => {
                 <UButton variant="outline" color="primary" size="xs" icon="i-lucide-eye">Watch</UButton>
               </UTooltip>
             </NuxtLink>
-            <NuxtLink v-if="selectedHand.players && selectedHand.players.length > 0" :to="`/replay?hand=${selectedHand.id}`">
+            <NuxtLink v-if="selectedHand.players && selectedHand.players.length > 0" :to="`/replay?hand=${String(selectedHand.id).startsWith('local-') ? selectedHand.hand_number : selectedHand.id}`">
               <UTooltip text="Re-play the hand interactively — make different decisions, see what happens.">
                 <UButton variant="outline" color="neutral" size="xs" icon="i-lucide-rotate-ccw">Practice</UButton>
               </UTooltip>

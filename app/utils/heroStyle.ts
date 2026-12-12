@@ -49,6 +49,15 @@ export interface HeroStyleConfig {
   postflopAgg: StyleBand         // bets and raises as a share of the hero's postflop actions
   shownWeak: StyleBand           // share of shown bets that were NOT two pair or better
   steal: StyleBand               // share of first-in chances in late position the hero raises (loose side only)
+  /**
+   * 3-bet chances are few, and none-in-twelve is what a normal player shows
+   * half the time. The rate is read as if this many further chances had
+   * gone the normal way (the middle of the band), so a short run of luck is
+   * not a style. 0 or absent: the raw rate.
+   */
+  threeBetPriorChances?: number
+  /** The same for the read the status badge describes (the table page passes it as threeBetPriorChances). */
+  badgeThreeBetPriorChances?: number
   stealNormal: number            // steal rate up to which a tight read holds in full in a steal seat
   shownWeight: number            // 0..1 — how much the showdown read outweighs bet frequency
 }
@@ -71,10 +80,21 @@ export interface HeroStyleState {
   fast: StyleCounters
   shownStrong: number          // hands the hero bet and showed down strong
   shownWeak: number            // hands the hero bet and showed down weak
+  // Shoves before the flop, by the spot: nobody had raised, or somebody had.
+  // Aged per chance (see noteHeroStyleAction); absent in a state saved before this was tracked.
+  openJamChances?: number
+  openJams?: number
+  reJamChances?: number
+  reJams?: number
   // this hand, until finishHeroStyleHand
   handVoluntary: boolean
   handBet: boolean
 }
+
+/** A shove read forgets at this rate, in chances: quick, because a player who starts shoving everything costs money every hand. */
+const JAM_HALF_LIFE_CHANCES = 25
+/** Chances seen before a shove rate is read at all. */
+const JAM_MIN_CHANCES = 6
 
 export function createHeroStyleState(): HeroStyleState {
   return { slow: emptyCounters(), fast: emptyCounters(), shownStrong: 0, shownWeak: 0, handVoluntary: false, handBet: false }
@@ -85,6 +105,8 @@ export interface HeroStyleAction {
   type: 'fold' | 'check' | 'call' | 'raise'
   /** Preflop: raises made before this action (1 = facing an open). */
   preflopRaisesBefore?: number
+  /** Preflop raise: it is all-in, or puts in 40% or more of the hero's stack (a shove in all but name). */
+  jam?: boolean
   /** Preflop: nobody has raised or called and the hero is in a steal seat (see isStealSeat): folded to the hero. */
   firstInLate?: boolean
 }
@@ -93,6 +115,20 @@ export interface HeroStyleAction {
 export function noteHeroStyleAction(s: HeroStyleState, a: HeroStyleAction, cfg?: Pick<HeroStyleConfig, 'stealHalfLifeChances' | 'fastStealHalfLifeChances'>): void {
   if (a.street === 'preflop') {
     if (a.type === 'call' || a.type === 'raise') s.handVoluntary = true
+    // How often the hero shoves, in each kind of spot. A static calling range
+    // cannot be right against both a player who shoves aces and kings and one
+    // who shoves any two cards; how often they do it is what tells them apart.
+    if (a.preflopRaisesBefore !== undefined) {
+      const keep = Math.pow(0.5, 1 / JAM_HALF_LIFE_CHANCES)
+      const jammed = a.type === 'raise' && a.jam === true ? 1 : 0
+      if (a.preflopRaisesBefore === 0) {
+        s.openJamChances = (s.openJamChances ?? 0) * keep + 1
+        s.openJams = (s.openJams ?? 0) * keep + jammed
+      } else {
+        s.reJamChances = (s.reJamChances ?? 0) * keep + 1
+        s.reJams = (s.reJams ?? 0) * keep + jammed
+      }
+    }
     if (a.firstInLate) {
       // A seat-and-situation that comes up one hand in six: aged per chance,
       // so the short horizon always holds a usable sample
@@ -157,6 +193,13 @@ export interface HeroStyleRead {
   /** Raising first-in from late position: 0 (normal) … +1 (every time). Never negative. */
   stealLean: number
   /**
+   * Share of chances on which the hero shoved before the flop: with nobody
+   * having raised, and over a raise. Null until a few chances have been seen.
+   * A bot facing the hero's shove prices its call against a range this wide.
+   */
+  openJamRate?: number | null
+  reJamRate?: number | null
+  /**
    * Hands played as it applies to the hero's OPEN this hand (styleForHand):
    * in a steal seat the steal rate takes part. Absent means `looseness`.
    * Only the answer to an open uses it: a 3-bet or a postflop bet from the
@@ -172,6 +215,7 @@ export interface HeroStyleRead {
 
 export const NO_STYLE_READ: HeroStyleRead = {
   looseness: 0, reraiseLean: 0, betLean: 0, stealLean: 0,
+  openJamRate: null, reJamRate: null,
   vpip: null, threeBetRate: null, postflopAggression: null, shownWeakShare: null, stealRate: null,
 }
 
@@ -199,11 +243,12 @@ export function agree(a: number, b: number): number {
 }
 
 interface Rates { vpip: number | null; threeBetRate: number | null; postflopAggression: number | null; stealRate: number | null }
-function rates(c: StyleCounters, cfg: HeroStyleConfig, share: number): Rates {
+function rates(c: StyleCounters, cfg: HeroStyleConfig, share: number, threeBetNormal: number): Rates {
   const acts = c.postflopAggressive + c.postflopPassive
+  const prior = cfg.threeBetPriorChances ?? 0
   return {
     vpip: c.hands >= cfg.minHands * share ? c.voluntary / c.hands : null,
-    threeBetRate: c.threeBetChances >= cfg.minThreeBetChances * share ? c.threeBets / c.threeBetChances : null,
+    threeBetRate: c.threeBetChances >= cfg.minThreeBetChances * share ? (c.threeBets + prior * threeBetNormal) / (c.threeBetChances + prior) : null,
     postflopAggression: acts >= cfg.minPostflopActions * share ? c.postflopAggressive / acts : null,
     stealRate: c.stealChances >= cfg.minStealChances * share ? c.steals / c.stealChances : null,
   }
@@ -215,10 +260,11 @@ function rates(c: StyleCounters, cfg: HeroStyleConfig, share: number): Rates {
  * (see tableScale). The rates reported are the long horizon's.
  */
 export function readHeroStyle(s: HeroStyleState, cfg: HeroStyleConfig, scale = 1): HeroStyleRead {
-  const slow = rates(s.slow, cfg, 1)
-  const fast = rates(s.fast, cfg, cfg.fastSampleShare)
   const vpipBand = scaleBand(cfg.vpip, scale)
   const threeBetBand = scaleBand(cfg.threeBet, scale)
+  const threeBetNormal = (threeBetBand.tight + threeBetBand.loose) / 2
+  const slow = rates(s.slow, cfg, 1, threeBetNormal)
+  const fast = rates(s.fast, cfg, cfg.fastSampleShare, threeBetNormal)
   const lean = (a: number | null, b: number | null, band: StyleBand) =>
     a === null || b === null ? 0 : agree(leanFromBand(a, band), leanFromBand(b, band))
 
@@ -261,7 +307,12 @@ export function readHeroStyle(s: HeroStyleState, cfg: HeroStyleConfig, scale = 1
     }
   }
 
-  return { looseness, reraiseLean, betLean, stealLean, stealRate: slow.stealRate, vpip: slow.vpip, threeBetRate: slow.threeBetRate, postflopAggression: slow.postflopAggression, shownWeakShare }
+  const jamRate = (jams: number | undefined, chances: number | undefined) =>
+    (chances ?? 0) >= JAM_MIN_CHANCES ? (jams ?? 0) / chances! : null
+  const openJamRate = jamRate(s.openJams, s.openJamChances)
+  const reJamRate = jamRate(s.reJams, s.reJamChances)
+
+  return { looseness, reraiseLean, betLean, stealLean, openJamRate, reJamRate, stealRate: slow.stealRate, vpip: slow.vpip, threeBetRate: slow.threeBetRate, postflopAggression: slow.postflopAggression, shownWeakShare }
 }
 
 /** Seats a steal is made from: the cutoff and the button. Not counted three-handed or fewer, where every seat is late. */

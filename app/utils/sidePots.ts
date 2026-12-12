@@ -93,6 +93,21 @@ export function uncalledBet(contributors: readonly Pick<PotContributor, 'id' | '
 }
 
 /**
+ * The smallest chip in play at a table with this big blind: a quarter at
+ * $0.25/$0.50, a half where the small blind is $0.50 or $2.50, a dollar
+ * otherwise. Bets and split pots are whole numbers of it.
+ */
+export function chipUnitFor(bb: number): number {
+  if (Number.isInteger(bb / 2)) return 1
+  return Number.isInteger(bb) ? 0.5 : 0.25
+}
+
+/** An amount to the nearest chip. */
+export function roundToChip(amount: number, chipUnit: number): number {
+  return chipUnit === 1 ? Math.round(amount) : Math.round(amount / chipUnit) * chipUnit
+}
+
+/**
  * Determine winners for each pot and return chip awards.
  * Returns a map of playerId → chips won.
  */
@@ -101,6 +116,7 @@ export function awardPots(
   players: { id: number; holeCards: [Card, Card] | null }[],
   community: Card[],
   buttonSeat?: number,
+  chipUnit: number = 1,
 ): { awards: Map<number, number>; potWinners: { potAmount: number; winnerId: number; tiedIds: number[]; winnerName?: string }[] } {
   const awards = new Map<number, number>()
   // tiedIds: everyone who shares the pot (one id when it is not split). The
@@ -138,10 +154,14 @@ export function awardPots(
         ? tiedIds
         : [...tiedIds].sort((a, b) =>
             ((a - buttonSeat - 1 + 2 * n) % n) - ((b - buttonSeat - 1 + 2 * n) % n))
-      const share = Math.floor(pot.amount / orderedIds.length)
-      const remainder = pot.amount - share * orderedIds.length
+      // Split in chips, not dollars: at $0.25/$0.50 a $1 pot is four chips,
+      // two each, and flooring to the dollar paid it $1 and $0. The chips
+      // left over go one each, clockwise from the button.
+      const units = Math.round(pot.amount / chipUnit)
+      const shareUnits = Math.floor(units / orderedIds.length)
+      const spare = units - shareUnits * orderedIds.length
       for (let i = 0; i < orderedIds.length; i++) {
-        const award = share + (i === 0 ? remainder : 0)
+        const award = (shareUnits + (i < spare ? 1 : 0)) * chipUnit
         awards.set(orderedIds[i], (awards.get(orderedIds[i]) || 0) + award)
       }
       potWinners.push({ potAmount: pot.amount, winnerId: orderedIds[0]!, tiedIds: orderedIds })

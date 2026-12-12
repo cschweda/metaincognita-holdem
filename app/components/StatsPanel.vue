@@ -44,6 +44,8 @@ const props = defineProps<{
   heroWagered?: number
   heroNetProfit?: number
   heroSplit?: boolean   // the hero shares the biggest pot
+  /** False at a career table: the session's hand count is what the career settles on. */
+  canResetSession?: boolean
   winnerName?: string
   winnerCards?: string
   winnerHand?: string
@@ -457,7 +459,7 @@ function isInRange(hands: string[]): boolean {
 
           <!-- Hand Probabilities -->
           <div v-if="analysis.handProbabilities && analysis.handProbabilities.length > 0" class="border-t border-gray-700/50 pt-3">
-            <UTooltip text="Probability of making each hand rank by the river, calculated from 400 random board runouts. Green = your current hand. Blue/yellow = possible improvements.">
+            <UTooltip text="Probability of making each hand rank by the river, calculated from 1,000 random board runouts. Green = your current hand. Blue/yellow = possible improvements.">
               <div class="text-xs text-gray-400 mb-2 border-b border-dotted border-gray-600 cursor-help inline-block">
                 {{ street === 'preflop' ? 'Chance by River' : street === 'river' || street === 'showdown' ? 'Final Hand' : 'Chance to Improve' }}
               </div>
@@ -736,6 +738,7 @@ function isInRange(hands: string[]): boolean {
               </button>
             </div>
             <button
+              v-if="canResetSession !== false"
               class="w-full py-1.5 rounded-md text-xs font-semibold bg-red-900/30 text-red-400 border border-red-800/30 hover:bg-red-900/50 transition-all"
               @click="emit('resetSession')"
             >

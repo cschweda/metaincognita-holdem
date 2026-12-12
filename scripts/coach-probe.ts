@@ -25,7 +25,7 @@
  * published from this probe, +30 for the coach against +4 for the baseline,
  * were three seeds; eight seeds x 40,000 hands read +23 and +14).
  */
-import { runStrategy, type ProbeCtx } from './exploit-probe'
+import { runStrategy, tableOptsFromEnv, type ProbeCtx } from './exploit-probe'
 import type { BotAction } from '../app/utils/botDecision'
 import { analyzeHand, handStrength } from '../app/utils/handAnalysis'
 import { coachAdvice, spotSeed } from '../app/utils/coach'
@@ -48,11 +48,15 @@ export function coachDecision(c: ProbeCtx, tags = false): BotAction {
     street: c.street, position: c.position, pot: c.pot, toCall: c.toCall, heroBet: c.playerBet, heroChips: c.chips, bb: c.bb,
     minRaise: Math.max(c.currentBet * 2, c.bb * 2), canRaise: true, opponent: null, opponentsInHand: opponents,
     preflop: preflop
-      ? { raises: c.raiseLevel, limpers: c.raiseLevel === 0 ? c.preflopCallers : 0, callers: c.raiseLevel > 0 ? c.preflopCallers : 0, heroRaised: c.wasRaiser }
+      ? { raises: c.raiseLevel, limpers: c.raiseLevel === 0 ? c.preflopCallers : 0, callers: c.raiseLevel > 0 ? c.preflopCallers : 0, heroRaised: c.wasRaiser, allIns: c.allInOpponents }
       : undefined,
     raisesFaced: (c.mem[key] as number) ?? 0,
     // ORDINARY=1: the advice without the short-stack and all-in rules, to measure what they add
     handPct: process.env.ORDINARY ? undefined : handPercentile(c.holeCards),
+    tablePlayers: c.tablePlayers,
+    // NO_IMAGE=1: the advice without the hero's own image, to measure what knowing it adds
+    heroImage: process.env.NO_IMAGE ? undefined : c.heroStyle,
+    imageBlend: config.strategy.heroStyle,
   })
   if (tags) {
     const act = adv.action.toLowerCase()
@@ -68,13 +72,13 @@ export function coachDecision(c: ProbeCtx, tags = false): BotAction {
 }
 
 export function runCoach(numHands: number, seed: number, depthBB = 100, tags = false) {
-  const r = runStrategy('coach', c => coachDecision(c, tags), numHands, seed, depthBB, 1, { baselineProfile: BASELINE, styleRead: config.strategy.heroStyle })
+  const r = runStrategy('coach', c => coachDecision(c, tags), numHands, seed, depthBB, 1, { baselineProfile: BASELINE, styleRead: config.strategy.heroStyle, ...tableOptsFromEnv() })
   return { bb100: r.bb100, tagStats: r.tagStats, hands: r.handsPlayed }
 }
 
 /** The solid baseline hero on the same seed: what a sound player makes here. */
 export function runBaseline(numHands: number, seed: number, depthBB = 100) {
-  return runStrategy('base', c => c.base!, numHands, seed, depthBB, 1, { baselineProfile: BASELINE, styleRead: config.strategy.heroStyle }).bb100
+  return runStrategy('base', c => c.base!, numHands, seed, depthBB, 1, { baselineProfile: BASELINE, styleRead: config.strategy.heroStyle, ...tableOptsFromEnv() }).bb100
 }
 
 function main() {

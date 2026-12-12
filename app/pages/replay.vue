@@ -11,9 +11,9 @@ import config from '@config'
 import { assignPositions } from '~/utils/seats'
 import type { Card, Suit } from '~/utils/cards'
 import { displayCard } from '~/utils/cards'
-import { decideBotAction, createTiltState } from '~/utils/botDecision'
+import { decideBotAction, createTiltState, livePotShare } from '~/utils/botDecision'
 import { bestHand } from '~/utils/handAnalysis'
-import { calculateSidePots, awardPots } from '~/utils/sidePots'
+import { calculateSidePots, awardPots, chipUnitFor } from '~/utils/sidePots'
 import { actsLastPostflop } from '~/utils/bettingEngine'
 import { replayOpponent } from '~/utils/botConfig'
 import type { PlayerHand } from '~/composables/useSessionStats'
@@ -132,6 +132,11 @@ const engine = useGameEngine({
       raiseLevel,
       position: positions.value[p.id] || '',
       inPosition: actsLastPostflop(gs.playerStates.value, gs.dealerSeat.value, p.id),
+      // What the live table tells a bot about all-ins (Round 15)
+      facingAllIn: gs.playerStates.value.some(o => o.id !== p.id && !o.folded && o.chips === 0
+        && gs.currentBet.value > 0 && o.betThisRound === gs.currentBet.value),
+      toActBehind: Math.max(gs.needsToAct.value.size - (gs.needsToAct.value.has(p.id) ? 1 : 0), 0),
+      livePotShare: livePotShare(gs.playerStates.value),
       holeCards: p.holeCards ?? undefined,
       // Street-sliced board only — decideBotAction re-slices defensively,
       // but never hand the full runout to a decision in the first place.
@@ -254,6 +259,7 @@ function endHand() {
       gs.playerStates.value.map(p => ({ id: p.id, holeCards: p.holeCards })),
       community,
       gs.dealerSeat.value,
+      chipUnitFor(bb.value),
     )
     let maxAward = 0
     for (const [pid, amount] of awards) {

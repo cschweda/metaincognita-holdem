@@ -121,12 +121,19 @@ describe('the mix says how firm the advice is', () => {
     expect(coachAdvice(a, ctx({ preflop: pre() })).mix).toEqual([{ action: 'RAISE', pct: 100 }])
   })
   it('a hand on a boundary splits, and always adds up to 100', () => {
-    // Chen 6 on the cutoff is a raise; one point weaker is a call
-    const a = analyzeHand(H('Ks', 'Td'), [], 'preflop', 5, 'CO', 2, mulberry32(1), 3, { bb: 2, heroChips: 200 })
-    const adv = coachAdvice(a, ctx({ preflop: pre(), position: 'CO' }))
-    expect(adv.mix.length).toBeGreaterThan(1)
-    expect(adv.mix[0]!.action).toBe(adv.action)
-    expect(adv.mix.reduce((n, m) => n + m.pct, 0)).toBe(100)
+    // First in there is no call any more (Round 15): the boundary is between a raise and a fold
+    let split = 0
+    for (const [x, y] of [['Ks', 'Td'], ['Qs', '9d'], ['Js', '8d'], ['Ts', '7d'], ['9s', '6d'], ['Ks', '5d'], ['Qs', '6s'], ['8s', '6s'], ['As', '4d'], ['7s', '5s']] as const) {
+      for (const position of ['UTG', 'MP', 'CO']) {
+        const a = analyzeHand(H(x, y), [], 'preflop', 5, position, 2, mulberry32(1), 3, { bb: 2, heroChips: 200 })
+        const adv = coachAdvice(a, ctx({ preflop: pre(), position }))
+        if (adv.mix.length > 1) split++
+        expect(adv.action, `${x}${y} ${position}`).not.toBe('CALL')
+        expect(adv.mix[0]!.action).toBe(adv.action)
+        expect(adv.mix.reduce((n, m) => n + m.pct, 0)).toBe(100)
+      }
+    }
+    expect(split).toBeGreaterThan(0)
   })
 })
 
@@ -188,7 +195,9 @@ describe('gradeDecision', () => {
   })
   it('the right action at a very different size is close', () => {
     expect(gradeDecision(adv, { type: 'raise', amount: 4 }).text).toMatch(/small size.*\$7/)
-    expect(gradeDecision(adv, { type: 'raise', amount: 40 }).text).toMatch(/big size/)
+    expect(gradeDecision(adv, { type: 'raise', amount: 14 }).text).toMatch(/big size/)
+    // many times the size is not the same play (a shove where the coach bet small)
+    expect(gradeDecision(adv, { type: 'raise', amount: 40 })).toMatchObject({ grade: 'differs' })
   })
   it('an action the coach gave weight to is close; one it did not is a difference', () => {
     const split = { ...adv, mix: [{ action: 'RAISE' as const, pct: 75 }, { action: 'CALL' as const, pct: 25 }] }

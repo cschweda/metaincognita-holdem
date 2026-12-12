@@ -158,10 +158,22 @@ export function applyEngineAction(round: BettingRound, seatId: number, action: E
   if (isFullRaise) round.fullBetLevel = raiseTotal
 
   round.needsToAct.delete(p.id)
-  if (isFullRaise) {
+  if (isDirectFull) {
     round.raiseClosed?.clear()
     for (const ap of round.players) {
       if (ap.id !== p.id && canAct(ap)) round.needsToAct.add(ap.id)
+    }
+  } else if (isFullRaise) {
+    // Short all-ins that add up to a full raise reopen the betting only to
+    // the players who now face a full raise: those still at the last full
+    // bet level. A player who has already matched one of the short all-ins
+    // faces less than a full raise and may only call or fold.
+    const closed = (round.raiseClosed ??= new Set())
+    for (const ap of round.players) {
+      if (ap.id === p.id || !canAct(ap)) continue
+      round.needsToAct.add(ap.id)
+      if (ap.betThisRound > fullLevel) closed.add(ap.id)
+      else closed.delete(ap.id)
     }
   } else {
     // Incomplete raise: players who already acted still owe the difference,

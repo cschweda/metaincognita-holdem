@@ -48,6 +48,8 @@ export function resolveQueuedAction(queued: QueuedAction, toCall: number): 'fold
  * call, then raise by everything now in the middle. `pot` includes every bet
  * already made this street (the engine's convention).
  */
-export function potFractionRaiseTo(s: { pot: number; toCall: number; heroBet: number }, frac: number): number {
-  return Math.round(s.heroBet + s.toCall + frac * (s.pot + s.toCall))
+export function potFractionRaiseTo(s: { pot: number; toCall: number; heroBet: number }, frac: number, chipUnit: number = 1): number {
+  // To the nearest chip: at $0.25/$0.50 half the pot is not a whole dollar
+  const raw = s.heroBet + s.toCall + frac * (s.pot + s.toCall)
+  return chipUnit === 1 ? Math.round(raw) : Math.round(raw / chipUnit) * chipUnit
 }
