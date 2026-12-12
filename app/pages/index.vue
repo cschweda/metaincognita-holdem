@@ -19,6 +19,9 @@ import { calculateSidePots, awardPots } from '~/utils/sidePots'
 import { actsLastPostflop } from '~/utils/bettingEngine'
 import { recordedBotSpec } from '~/utils/botConfig'
 import type { HeroProfile } from '~/utils/botDecision'
+import { createHeroStyleState, noteHeroStyleAction, finishHeroStyleHand, readHeroStyle, tableScale, describeHeroImage } from '~/utils/heroStyle'
+import type { HeroImage } from '~/utils/heroStyle'
+import { readPreflopSituation } from '~/utils/coach'
 import { displayCard } from '~/utils/cards'
 import { useGameState } from '~/composables/useGameState'
 import { useGameEngine } from '~/composables/useGameEngine'
@@ -226,9 +229,15 @@ const showdownPlayers = computed(() => {
       cards: p.holeCards!.map(c => displayCard(c)).join(' '),
       hand: gs.visibleCommunity.value.length >= 3 ? describeHand(p.holeCards!, gs.visibleCommunity.value) : '',
       isHero: p.isHero,
-      isWinner: p.name === gs.handWinnerName.value || (p.isHero && gs.heroWonHand.value),
+      isWinner: p.name === gs.handWinnerName.value || (p.isHero && gs.heroWonHand.value) || splitSharers.value.includes(p.id),
+      // What this seat was paid: each sharer of a split sees their own part
+      won: handAwards.value[p.id],
     }))
 })
+
+// Chips paid to each seat at the last showdown, and who shared the main pot
+const handAwards = ref<Record<number, number>>({})
+const splitSharers = ref<number[]>([])
 
 const queuedAction = ref<string | null>(null)
 
@@ -344,6 +353,19 @@ const engine = useGameEngine({
     // hero made. (It used to steer every pot, including bot-vs-bot ones.)
     const heroInHand = !!gs.hero.value && !gs.hero.value.folded
     if (!heroInHand) heroProfile = undefined
+    // How tight or loose the hero has played at this table (utils/heroStyle.ts).
+    // It needs no minimum of its own here: the read is neutral until its
+    // samples are in. With the nemesis book on, a bot acts on it only as far
+    // as it knows the hero, like every other read.
+    else {
+      const style = currentHeroStyleRead()
+      heroProfile = heroProfile
+        ? { ...heroProfile, style }
+        : {
+            vpip: 0, foldTo3Bet: 0, foldToCbet: 0, aggression: 1, handsTracked: 0, style,
+            readStrength: settings.value?.nemesisEnabled ? nemesisStore.familiarityFor(botConfig.name) : undefined,
+          }
+    }
     const lastAggressor = gs.playerStates.value.find(o =>
       !o.folded && !o.eliminated && gs.currentBet.value > 0 && o.betThisRound === gs.currentBet.value
       && (o.lastAction === 'raise' || o.lastAction === 'all-in'))
@@ -531,6 +553,8 @@ function handleStart(gameSettings: GameSettings) {
   phase.value = 'table'
   initSession(gameSettings.stakeLevel, gameSettings.playerCount, startingStack.value)
   heroProfileStore.reset()
+  heroStyle = createHeroStyleState()
+  heroImage.value = null
   coach.startSession()
   // Set commentary directly from setup choice — no localStorage middleman
   commentary.enabled.value = gameSettings.commentaryMode !== 'off'
@@ -549,20 +573,44 @@ function handleStart(gameSettings: GameSettings) {
 // raises the same amount.
 const raiseAmount = ref(0)
 
+// The hero's style as the table sees it: what the bots' style read is built from
+let heroStyle = createHeroStyleState()
+function currentHeroStyleRead() {
+  return readHeroStyle(heroStyle, config.strategy.heroStyle,
+    tableScale(settings.value?.playerCount ?? 8, config.strategy.heroStyle.perSeatScale))
+}
+// The same read in words, for the status line; refreshed when a hand ends
+const heroImage = ref<HeroImage | null>(null)
+function noteHeroStyle(type: 'fold' | 'check' | 'call' | 'raise') {
+  const street = gs.street.value
+  const hero = gs.hero.value
+  if (!hero || (street !== 'preflop' && street !== 'flop' && street !== 'turn' && street !== 'river')) return
+  noteHeroStyleAction(heroStyle, {
+    street,
+    type,
+    preflopRaisesBefore: street === 'preflop'
+      ? readPreflopSituation(gs.handActionLog.value, gs.playerStates.value.map(p => p.name), hero.name).raises
+      : undefined,
+  })
+}
+
 function heroFold() {
   if (!gs.heroTurn.value) return
+  noteHeroStyle('fold')
   coach.noteDecision({ type: 'fold' })
   engine.handleFold()
 }
 function heroCheck() {
   if (!gs.heroTurn.value) return
   coach.noteDecision({ type: 'check' })
+  noteHeroStyle('check')
   engine.handleCheck()
 }
 function heroCall() {
   if (!gs.heroTurn.value) return
   const amount = Math.min(gs.toCall.value, gs.maxRaise.value)
   coach.noteDecision({ type: 'call', amount })
+  noteHeroStyle('call')
   engine.handleCall(amount)
 }
 // Records postflop bet sizing for the bots' tell detection
@@ -572,6 +620,7 @@ function heroRaise(amount: number) {
   // call or fold, and a "raise" (the R key) must not be logged as a bet size.
   if (!gs.heroCanRaise.value) { heroCall(); return }
   coach.noteDecision({ type: 'raise', amount })
+  noteHeroStyle('raise')
   if (gs.street.value !== 'preflop' && gs.pot.value > 0) {
     heroProfileStore.recordHeroBetSizing(amount / gs.pot.value)
     heroPendingSizings.push(amount / gs.pot.value)
@@ -608,6 +657,8 @@ function shuffleDeck(): Card[] {
 }
 
 function dealNewHand() {
+  handAwards.value = {}
+  splitSharers.value = []
   if (autoDealTimer) { clearTimeout(autoDealTimer); autoDealTimer = null }
   coach.startHand()
   const count = settings.value?.playerCount || 2
@@ -740,7 +791,7 @@ function endHand() {
       }))
 
     const pots = calculateSidePots(contributors)
-    const { awards } = awardPots(
+    const { awards, potWinners } = awardPots(
       pots,
       gs.playerStates.value.map(p => ({ id: p.id, holeCards: p.holeCards })),
       community,
@@ -750,6 +801,7 @@ function endHand() {
     // Apply chip awards and detect splits
     let maxAward = 0
     const awardList: { pid: number; amount: number }[] = []
+    handAwards.value = Object.fromEntries(awards)
     for (const [pid, amount] of awards) {
       gs.playerStates.value[pid].chips += amount
       awardList.push({ pid, amount })
@@ -758,13 +810,19 @@ function endHand() {
         winnerId = pid
       }
     }
-    // Check for split pot (multiple players got equal max award)
-    const maxWinners = awardList.filter(a => a.amount === maxAward)
-    if (maxWinners.length > 1) {
-      const names = maxWinners.map(w => gs.playerStates.value[w.pid]?.name).filter(Boolean)
+    // A split is a pot with more than one winner, read from the hands and
+    // not from the amounts: with an odd chip the shares differ ($5 between
+    // two is $3 and $2), and comparing amounts called that a win for one
+    // player and "YOU LOSE ... wins on kicker" for the other. The pot that
+    // decides the banner is the biggest one.
+    const biggest = potWinners.reduce<typeof potWinners[number] | undefined>((a, b) => (!a || b.potAmount > a.potAmount ? b : a), undefined)
+    const sharers = biggest && biggest.tiedIds.length > 1 ? biggest.tiedIds : []
+    splitSharers.value = sharers
+    if (sharers.length > 1) {
+      const names = sharers.map(pid => gs.playerStates.value[pid]?.name).filter(Boolean)
       gs.handWinnerName.value = `Split: ${names.join(' & ')}`
-      gs.handWinnerId.value = maxWinners[0].pid
-      gs.heroWonHand.value = maxWinners.some(w => w.pid === 0)
+      gs.handWinnerId.value = sharers[0]!
+      gs.heroWonHand.value = sharers.includes(0)
       gs.heroWinAmount.value = gs.pot.value
     } else {
       gs.heroWonHand.value = winnerId === 0
@@ -783,7 +841,7 @@ function endHand() {
   const nonFoldedCount = gs.playerStates.value.filter(pl => !pl.folded && !pl.eliminated).length
   for (const p of gs.playerStates.value) {
     if (p.isHero || p.eliminated) continue
-    const won = p.id === winnerId
+    const won = p.id === winnerId || splitSharers.value.includes(p.id)
     const chipsAtStart = startingStack.value
     const lostBigPot = !won && !p.folded && gs.pot.value > chipsAtStart * config.tilt.bigLossThreshold
     const participated = gs.handActionLog.value.some(a =>
@@ -834,6 +892,8 @@ function endHand() {
       heroStrong = !!heroResult && heroResult.rank >= 2 // two pair or better
     }
     heroProfileStore.finalizeHandSizing(heroAtShowdown ? { shown: true, strong: heroStrong } : null)
+    finishHeroStyleHand(heroStyle, heroAtShowdown ? (heroStrong ? 'strong' : 'weak') : null, config.strategy.heroStyle)
+    heroImage.value = describeHeroImage(currentHeroStyleRead())
     if (heroAtShowdown && heroPendingSizings.length > 0) {
       const avg = heroPendingSizings.reduce((sum, x) => sum + x, 0) / heroPendingSizings.length
       nemesisStore.recordSizing(avg, heroStrong)
@@ -843,7 +903,8 @@ function endHand() {
 
   // Record hand for session stats
   if (heroState) {
-    const heroWon = winnerId === 0
+    // A shared pot is a win for everyone who shares it, whoever got the odd chip
+    const heroWon = winnerId === 0 || splitSharers.value.includes(0)
     const holeStr = heroState.holeCards ? heroState.holeCards.map(c => displayCard(c)).join(' ') : ''
     const boardStr = gs.visibleCommunity.value.map(c => displayCard(c)).join(' ')
 
@@ -928,6 +989,7 @@ watch(() => gs.waitingForHero.value, (isHeroTurn) => {
 //   &stop=flop|turn|river  stop at the hero's turn on that street
 //   &stop=showdown         stop at a showdown the hero is part of
 //   &seed=7                seed Math.random, so the same URL gives the same table
+//   &hero=nit|maniac       play a style instead of the coach's advice
 // Compiled out of the production build (`import.meta.dev`).
 if (import.meta.dev) {
   const q = new URLSearchParams(location.search)
@@ -944,6 +1006,7 @@ if (import.meta.dev) {
       }
     }
     const stopAt = q.get('stop') ?? 'any'
+    const heroKind = q.get('hero') ?? 'coach'
     const realSetTimeout = window.setTimeout.bind(window)
     let fast = true
     // Short waits (bot thinking, street and showdown pauses) run 50x faster;
@@ -966,6 +1029,18 @@ if (import.meta.dev) {
       // Once warm, stay in cheaply so the hand reaches the street asked for
       const stayIn = warm && stopAt !== 'any' && (!advice || advice.action === 'FOLD') && gs.toCall.value <= bb.value * 4
       if (stayIn) { if (gs.toCall.value > 0) heroCall(); else heroCheck() }
+      // &hero=maniac raises every hand before the flop and bets whenever it
+      // can after; &hero=nit plays only what the coach would raise before
+      // the flop. Both exist to watch the bots' read of a style take hold.
+      else if (heroKind === 'maniac') {
+        if (street === 'preflop' && gs.heroCanRaise.value) heroRaise(Math.min(Math.max(gs.minRaise.value, bb.value * 3), gs.maxRaise.value))
+        else if (gs.toCall.value === 0 && gs.heroCanRaise.value) heroRaise(Math.min(Math.max(gs.minRaise.value, Math.round(gs.pot.value * 0.66)), gs.maxRaise.value))
+        else if (gs.toCall.value > 0) heroCall()
+        else heroCheck()
+      }
+      else if (heroKind === 'nit' && street === 'preflop' && advice && advice.action !== 'RAISE') {
+        if (gs.toCall.value > 0) heroFold(); else heroCheck()
+      }
       else if (advice) coachAct(advice.action, advice.raiseTo)
       else heroFold()
     }, 20)
@@ -1129,6 +1204,17 @@ if (import.meta.dev) {
             </div>
           </UTooltip>
 
+          <!-- How the table reads the hero's style, once it has a read -->
+          <UTooltip v-if="heroImage" :text="`How the bots read your play. ${heroImage.lines.join(' ')}`">
+            <span
+              class="hidden sm:flex items-center gap-1.5 rounded-lg border border-sky-500/30 bg-sky-500/10 px-2.5 py-1.5 text-xs font-semibold text-sky-200"
+              data-testid="hero-image"
+            >
+              <span class="font-normal text-sky-300/80">Your image</span>
+              {{ heroImage.label }}
+            </span>
+          </UTooltip>
+
           <UTooltip text="Deal the next hand a few seconds after each one ends. Key: A">
             <button
               role="switch"
@@ -1247,6 +1333,7 @@ if (import.meta.dev) {
                 :is-hero="gs.playerStates.value[seatIndex].isHero"
                 :is-active="gs.activeSeat.value === seatIndex"
                 :folded="gs.playerStates.value[seatIndex].folded"
+                :reveal-folded="gs.street.value === 'showdown'"
                 :eliminated="gs.playerStates.value[seatIndex].eliminated"
                 :stake-level="settings?.stakeLevel || 3"
                 :peekable="!gs.playerStates.value[seatIndex].isHero && !gs.playerStates.value[seatIndex].folded"
@@ -1436,9 +1523,29 @@ if (import.meta.dev) {
               Deal Next Hand
               <kbd class="hidden sm:inline rounded bg-black/25 px-1.5 py-0.5 text-[0.65rem] font-semibold">D</kbd>
             </UButton>
-            <span v-if="autoDeal && !gs.heroBusted.value && !tableCleared" class="text-xs text-gray-400">
-              {{ engine.paused.value ? 'Auto-deal waits while paused' : 'Dealing the next hand shortly…' }}
-            </span>
+            <!-- Auto-deal, where the choice is made: off (the default) leaves
+                 the finished hand on the table, every card face up, until the
+                 player deals. -->
+            <button
+              v-if="!gs.heroBusted.value && !tableCleared"
+              role="switch"
+              :aria-checked="autoDeal"
+              aria-label="Auto-deal"
+              class="flex items-center gap-2.5 self-center rounded-lg border px-3 py-2 text-sm font-semibold transition-colors"
+              :class="autoDeal ? 'border-emerald-500/60 bg-emerald-500/10 text-emerald-200' : 'border-gray-600 bg-gray-800/80 text-gray-200 hover:border-gray-400'"
+              @click="autoDeal = !autoDeal"
+            >
+              <span class="relative inline-block h-5 w-9 rounded-full transition-colors" :class="autoDeal ? 'bg-emerald-500' : 'bg-gray-600'">
+                <span class="absolute top-0.5 h-4 w-4 rounded-full bg-white transition-all" :class="autoDeal ? 'left-[1.125rem]' : 'left-0.5'" />
+              </span>
+              <span class="text-left leading-tight">
+                Auto-deal {{ autoDeal ? 'on' : 'off' }}
+                <span class="block text-[0.7rem] font-normal text-gray-400">
+                  {{ autoDeal ? (engine.paused.value ? 'waits while paused' : 'next hand shortly…') : 'study the table, then deal' }}
+                </span>
+              </span>
+              <kbd class="hidden sm:inline rounded bg-black/25 px-1.5 py-0.5 text-[0.65rem] font-semibold">A</kbd>
+            </button>
             <UButton
               v-if="careerMode && !gs.heroBusted.value && (!gs.dealt.value || gs.street.value === 'showdown')"
               variant="outline"

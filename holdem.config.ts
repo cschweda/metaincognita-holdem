@@ -370,6 +370,38 @@ export default {
       passiveAt: 0.62, showdownHeavyAt: 0.85,
       thinValueBoost: 1.4, riverBluffPenalty: 0.3,
     },
+    // Hero style — how tight or loose the hero plays, read from their actions
+    // and shown hands (utils/heroStyle.ts). A bot gives a tight hero's raises
+    // and bets more respect and a loose hero's less. Each band is the normal
+    // range at a full table (calibrated on the personas as heroes: hands
+    // played 12% nit / 17-20% tight and solid / 30% loose-aggressive / 43%
+    // maniac; 3-bets 2.6% to 17%; shown bets weak 29% for the coach, 39-48%
+    // for the personas, 60% for a hero who bets everything). Inside the band
+    // there is no read and decisions are byte-identical. Effects are bounded
+    // multipliers on ranges and continue rates the persona already has.
+    heroStyle: {
+      halfLifeHands: 120,
+      fastHalfLifeHands: 30,          // a read needs the last few dozen hands to agree with the long run
+      fastSampleShare: 0.4,
+      showdownHalfLifeHands: 400,
+      minHands: 25, minThreeBetChances: 12, minPostflopActions: 25, minShownBets: 12,
+      perSeatScale: 0.12,            // preflop bands widen 12% for each seat short of 8
+      vpip: { tightFull: 0.10, tight: 0.16, loose: 0.25, looseFull: 0.38 },
+      threeBet: { tightFull: 0.015, tight: 0.035, loose: 0.10, looseFull: 0.18 },
+      postflopAgg: { tightFull: 0.05, tight: 0.15, loose: 0.42, looseFull: 0.70 },
+      shownWeak: { tightFull: 0.12, tight: 0.25, loose: 0.62, looseFull: 0.80 },
+      shownWeight: 0.6,
+      // What a full read (lean ±1) does:
+      // (tight and loose are separate so each side is measured on its own)
+      preflopOpenTight: 0.25,        // defending a tight hero's open: ranges x (1 - 0.25 * |looseness|)
+      preflopOpenLoose: 0.25,        // ... a loose hero's: ranges x (1 + 0.25 * looseness)
+      preflopReraiseTight: 0.15,     // facing the hero's 3-bet or more
+      preflopReraiseLoose: 0.10,
+      reraiseFromThreeBet: 0.6,      // that lean is 60% 3-bet rate, 40% hands played
+      postflopCallTight: 0.10,       // facing the hero's bet: continue rates x (1 - 0.10 * |lean|)
+      postflopCallLoose: 0.10,
+      betFromLooseness: 0.5,         // that lean is the betting read plus half the hands-played read
+    },
   },
 
   // ─── Career Mode ─────────────────────────────────────────────

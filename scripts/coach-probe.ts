@@ -3,11 +3,12 @@
  * the project's own bots. The exploit and composite probes measure the BOTS
  * (is there a line that beats them?); this one measures the COACH (does its
  * advice hold up against them?). Before it existed nothing did: a hero
- * following the coach lost about 26 bb/100 and was advised to put a stack in
- * with second pair, and every test was green.
+ * following the coach lost about 12 bb/100 (-11.7 +/- 2.9 over 8 seeds x
+ * 40,000 hands) and was advised to put a stack in with second pair, and
+ * every test was green.
  *
  * Usage:
- *   yarn probe:coach                 # 30000 hands x 3 seeds
+ *   yarn probe:coach                 # 30000 hands x 8 seeds
  *   yarn probe:coach 10000 7,999
  *   yarn probe:coach 30000 7 tags    # per-decision breakdown
  *
@@ -17,7 +18,12 @@
  * What the probe hero does not have: reads on the opponents (the coach is
  * given none, so it plays its default advice) and the names in the preflop
  * situation. Stacks are reset to 100 bb every hand, as in the other probes.
- * Read the mean over seeds: one seed of 30000 hands has an SE of 3-4 bb/100.
+ * The bots read the hero's style here as they do at the live table
+ * (utils/heroStyle.ts).
+ * Read the mean over seeds: one seed of 30000 hands has an SE of 3-4 bb/100,
+ * and three seeds are not enough to compare two heroes (the first figures
+ * published from this probe, +30 for the coach against +4 for the baseline,
+ * were three seeds; eight seeds x 40,000 hands read +23 and +14).
  */
 import { runStrategy, type ProbeCtx } from './exploit-probe'
 import type { BotAction } from '../app/utils/botDecision'
@@ -25,6 +31,7 @@ import { analyzeHand, handStrength } from '../app/utils/handAnalysis'
 import { coachAdvice, spotSeed } from '../app/utils/coach'
 import { mulberry32 } from '../app/utils/rng'
 import { BASELINE } from './composite-probe'
+import config from '../holdem.config'
 
 /** The coach's advice for a probe spot, as the table page builds it. */
 export function coachDecision(c: ProbeCtx, tags = false): BotAction {
@@ -58,19 +65,19 @@ export function coachDecision(c: ProbeCtx, tags = false): BotAction {
 }
 
 export function runCoach(numHands: number, seed: number, depthBB = 100, tags = false) {
-  const r = runStrategy('coach', c => coachDecision(c, tags), numHands, seed, depthBB, 1, { baselineProfile: BASELINE })
+  const r = runStrategy('coach', c => coachDecision(c, tags), numHands, seed, depthBB, 1, { baselineProfile: BASELINE, styleRead: config.strategy.heroStyle })
   return { bb100: r.bb100, tagStats: r.tagStats, hands: r.handsPlayed }
 }
 
 /** The solid baseline hero on the same seed: what a sound player makes here. */
 export function runBaseline(numHands: number, seed: number, depthBB = 100) {
-  return runStrategy('base', c => c.base!, numHands, seed, depthBB, 1, { baselineProfile: BASELINE }).bb100
+  return runStrategy('base', c => c.base!, numHands, seed, depthBB, 1, { baselineProfile: BASELINE, styleRead: config.strategy.heroStyle }).bb100
 }
 
 function main() {
   const args = process.argv.slice(2).filter(a => !a.endsWith('coach-probe.ts'))
   const hands = parseInt(args[0] ?? '30000', 10)
-  const seeds = (args[1] ?? '20260712,999,7').split(',').map(s => parseInt(s, 10))
+  const seeds = (args[1] ?? '20260712,999,7,4242,11,23,101,555').split(',').map(s => parseInt(s, 10))
   const tags = args[2] === 'tags'
   let sumCoach = 0
   let sumBase = 0
