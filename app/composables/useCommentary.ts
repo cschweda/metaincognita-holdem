@@ -228,7 +228,7 @@ export function useCommentary(gs: GS) {
     }
     const playerCount = gs.playerStates.value.filter(p => !p.eliminated).length
     if (Math.random() < 0.35) {
-      addHero(pick([`${playerCount} players at the table.`, `${playerCount - 1} opponents to get through.`]), 'deal')
+      addHero(pick([`${playerCount} players at the table.`, playerCount - 1 === 1 ? 'One opponent to get through.' : `${playerCount - 1} opponents to get through.`]), 'deal')
     }
 
     // ── TV stream (Lon & Norman banter) ──

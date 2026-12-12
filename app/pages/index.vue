@@ -31,7 +31,7 @@ import { blendProfiles } from '~/utils/heroModel'
 import { shuffle } from '~/utils/shuffle'
 import { isPro as isProBot } from '~/utils/botDescriptions'
 import { useTableCoach } from '~/composables/useTableCoach'
-import { CHIP_FORMAT_KEY, formatChips, type ChipUnit } from '~/utils/chipFormat'
+import { CHIP_FORMAT_KEY, formatChips, signedMoney, type ChipUnit } from '~/utils/chipFormat'
 import { cleanHeroName, uniqueSeatNames } from '~/utils/seatNames'
 import type { CoachAction } from '~/utils/coach'
 import type { PanelDialog } from '~/components/StatsPanel.vue'
@@ -190,9 +190,14 @@ const positions = computed(() => {
   return assignLivePositions(alive, gs.dealerSeat.value)
 })
 
-// Every bot is out of chips — there is nobody left to deal to.
+// Bots buy back in at a practice table. In career mode a seat that goes
+// broke stays empty: the table is part of the bankroll economy there.
+const botsRebuy = computed(() => config.session.botRebuyEnabled && !careerMode.value)
+
+// Every bot is out of chips and none is coming back — there is nobody left to deal to.
 const tableCleared = computed(() =>
-  gs.playerStates.value.length > 1
+  !botsRebuy.value
+  && gs.playerStates.value.length > 1
   && gs.playerStates.value.every(p => p.isHero || p.eliminated))
 
 const heroPosition = computed(() => positions.value[0] || 'BTN')
@@ -606,7 +611,11 @@ function dealNewHand() {
   if (autoDealTimer) { clearTimeout(autoDealTimer); autoDealTimer = null }
   coach.startHand()
   const count = settings.value?.playerCount || 2
-  const alive = Array.from({ length: count }, (_, i) => !gs.playerStates.value[i]?.eliminated)
+  // A bot that went broke buys back in for a starting stack at the next deal
+  // (practice tables only; see botsRebuy). Without it one bot ended up with
+  // every chip and the table was heads-up within eighty hands.
+  const rebuying = Array.from({ length: count }, (_, i) => i > 0 && botsRebuy.value && !!gs.playerStates.value[i]?.eliminated)
+  const alive = Array.from({ length: count }, (_, i) => !gs.playerStates.value[i]?.eliminated || rebuying[i]!)
   if (alive.filter(Boolean).length < 2) return // table cleared — nobody to play
   const deck = shuffleDeck()
   let idx = 0
@@ -622,8 +631,8 @@ function dealNewHand() {
     states.push({
       id: i,
       name: isHero ? settings.value!.heroName : (botConfig?.name || `Bot ${i}`),
-      // A busted seat stays empty: no refilled stack, no cards.
-      chips: prevState ? (prevState.eliminated ? 0 : prevState.chips) : startingStack.value,
+      // A busted seat that is not buying back in stays empty: no stack, no cards.
+      chips: prevState ? (rebuying[i] ? startingStack.value : prevState.eliminated ? 0 : prevState.chips) : startingStack.value,
       holeCards: alive[i] ? [deck[idx++], deck[idx++]] : null,
       folded: false,
       eliminated: !alive[i],
@@ -701,6 +710,8 @@ function handMeta() {
 function endHand() {
   gs.activeSeat.value = -1
   gs.waitingForHero.value = false
+  // A bet nobody matched goes back before anything is awarded or recorded
+  engine.returnUncalledBet()
   // Only save streetAtEnd if it hasn't already been set by advanceStreet (river→showdown)
   if (gs.street.value !== 'showdown') {
     gs.streetAtEnd.value = gs.street.value
@@ -989,7 +1000,7 @@ if (import.meta.dev) {
           <div class="flex justify-between">
             <span class="text-gray-400">Profit</span>
             <span :class="session.totalProfit >= 0 ? 'text-green-400' : 'text-red-400'" class="font-mono">
-              {{ session.totalProfit >= 0 ? '+' : '' }}${{ session.totalProfit }}
+              {{ signedMoney(session.totalProfit) }}
             </span>
           </div>
         </div>
@@ -1254,8 +1265,10 @@ if (import.meta.dev) {
                below it moves as the action passes around. In the fitted layout
                the height is exact, not a minimum: the table takes the height
                left over, so a taller status line would shrink it. Anything
-               taller (a bot's thinking notes) grows upward over the gap. -->
-          <div class="relative z-10 flex min-h-[3.25rem] flex-wrap items-center justify-center gap-x-3 gap-y-2 fit:h-[3.25rem] fit:shrink-0 fit:flex-nowrap fit:items-end">
+               taller (a bot's thinking notes) stays centred on the row and
+               spills evenly into the gap above and the dock below; anchored
+               to the bottom it reached the hero's seat. -->
+          <div class="relative z-10 flex min-h-[3.25rem] flex-wrap items-center justify-center gap-x-3 gap-y-2 fit:h-[3.25rem] fit:shrink-0 fit:flex-nowrap fit:items-center">
             <!-- Paused -->
             <div
               v-if="engine.paused.value"

@@ -71,6 +71,7 @@ export interface HandAnalysis {
   // Equity to judge a call by. Equal to `equity` unless facing a postflop bet,
   // where it is discounted for the bettor's range (see equityVsBettingRange).
   equityVsRange: number // 0-100
+  strength: HandStrength // what the hole cards really add to the board
 
   // Hand improvement probabilities (% chance of making each hand by river)
   handProbabilities: HandProbability[]
@@ -827,7 +828,149 @@ export function equityVsBettingRange(equityPct: number, betToPot: number, drawFl
 }
 
 // ─── Action Recommendation ─────────────────────────────────────
+/** What `recommend` may be told about the spot beyond equity and price. */
+export interface RecommendSpot {
+  /** What the hole cards really add to the board (`handStrength`). Postflop guards need it. */
+  strength?: HandStrength
+  /** Postflop: times the hero has been raised on this street after putting chips in. */
+  raisesFaced?: number
+  /** Preflop: raises so far (1 = an open, 2 = a 3-bet, 3 = a 4-bet). */
+  preflopRaises?: number
+}
+
+/** Weak-pair calls: the most a call may cost, as equity needed, by street. */
+const WEAK_PAIR_MAX_PRICE: Record<string, number> = { flop: 25, turn: 22, river: 20 }
+
+/**
+ * The recommended action. Equity against random hands, even discounted for a
+ * bet, flatters a medium hand: second pair heads-up shows about 80%. Played
+ * on equity alone the advice raised it, re-raised it and put a stack in with
+ * it, and called bets with nothing. So the equity-based answer (`recommendBase`)
+ * is checked against what the hand actually is and how much raising there
+ * has been:
+ *
+ *  - preflop, a pot raised twice or more is continued only with the hands
+ *    that want it (3-bet: JJ+/AK-suited raise, TT/AK/AQ-suited call; 4-bet:
+ *    AA/KK raise, QQ/JJ/AK-suited call);
+ *  - postflop, raising a bet takes top pair or better (two pair or better on
+ *    the river), or a draw strong enough to semi-bluff;
+ *  - once the hero has been raised, only two pair or better raises again
+ *    (three of a kind or better the second time), top pair calls once and
+ *    folds to a second raise, and less than top pair folds;
+ *  - a call with nothing needs a real draw or a cheap price, and a call with
+ *    a pair below top pair needs a small bet;
+ *  - a pair below top pair is not bet on the turn or river.
+ */
 export function recommend(
+  street: string,
+  equity: number,
+  draws: DrawInfo[],
+  madeHand: HandResult | null,
+  chenScoreVal: number,
+  position: string,
+  facingBet: boolean = true,
+  potOddsNeeded?: number,
+  preflopRaised: boolean = false,
+  spot: RecommendSpot = {},
+): { action: HandAnalysis['action']; reasoning: string } {
+  type Rec = { action: HandAnalysis['action']; reasoning: string }
+  if (street === 'preflop') {
+    const raises = spot.preflopRaises ?? 0
+    if (facingBet && raises >= 2) {
+      const allInPrice = potOddsNeeded !== undefined && potOddsNeeded > 45
+      if (raises >= 3) {
+        if (chenScoreVal >= 16) return { action: 'RAISE', reasoning: `The pot has been raised ${raises} times and you hold aces or kings — put the rest in.` }
+        if (chenScoreVal >= 12) return { action: 'CALL', reasoning: `A very strong hand, but a pot raised ${raises} times is full of aces and kings — call, do not raise again.` }
+        return { action: 'FOLD', reasoning: `The pot has been raised ${raises} times: only the very best hands continue — fold.` }
+      }
+      if (chenScoreVal >= 12) return { action: 'RAISE', reasoning: `Premium hand facing a re-raise — raise again for value.` }
+      if (chenScoreVal >= 10) {
+        return allInPrice
+          ? { action: 'FOLD', reasoning: `Strong hand, but the re-raise is too large to call with it — fold.` }
+          : { action: 'CALL', reasoning: `Strong hand facing a re-raise — call; raising again is for the very best hands.` }
+      }
+      return { action: 'FOLD', reasoning: `Facing a re-raise, this hand is not strong enough to continue — fold.` }
+    }
+    return recommendBase(street, equity, draws, madeHand, chenScoreVal, position, facingBet, potOddsNeeded, preflopRaised)
+  }
+
+  const base: Rec = recommendBase(street, equity, draws, madeHand, chenScoreVal, position, facingBet, potOddsNeeded, preflopRaised)
+  const strength = spot.strength
+  if (!strength) return base
+
+  const isRiver = street === 'river'
+  const outs = isRiver ? 0 : totalOuts(draws)
+  const strongDraw = !isRiver && draws.some(d => d.outs >= 8)
+  const pct = Math.round(equity)
+  const priced = facingBet && potOddsNeeded !== undefined && potOddsNeeded > 0
+  const needed = priced ? Math.round(potOddsNeeded!) : 0
+  const priceOk = !priced || equity >= potOddsNeeded!
+  const drawPriceOk = strongDraw && priced && equity >= potOddsNeeded! - 6
+  const raisesFaced = spot.raisesFaced ?? 0
+  const madeRank: Record<HandStrength, number> = { 'air': 0, 'weak-pair': 1, 'top-pair': 2, 'two-pair': 3, 'strong': 4 }
+  const made = madeRank[strength]
+  const what = strength === 'air' ? 'no made hand' : strength === 'weak-pair' ? 'a pair below top pair' : strength === 'top-pair' ? 'top pair' : strength === 'two-pair' ? 'two pair' : 'a very strong hand'
+  const priceNote = priced ? ` This call needs ${needed}% equity; you have ${pct}%.` : ''
+
+  if (!facingBet) {
+    if (base.action === 'RAISE') {
+      // Betting: a board-made hand is no hand, and a small pair stops betting after the flop
+      const semiBluff = equity < 55 && outs >= 12
+      if (strength === 'air' && !semiBluff) return { action: 'CHECK', reasoning: `The board is doing the work here, not your cards — check.` }
+      if (strength === 'weak-pair' && street !== 'flop') {
+        return { action: 'CHECK', reasoning: `A pair below top pair: a bet now is called mostly by better hands — check and take the showdown.` }
+      }
+    }
+    return base
+  }
+
+  // Facing a raise after putting chips in on this street
+  if (raisesFaced >= 1) {
+    const raiseAgain = raisesFaced === 1 ? made >= 3 : made >= 4
+    if (base.action === 'RAISE' && raiseAgain) return base
+    const callOk = made >= 3 || (made === 2 && raisesFaced === 1) || (strongDraw && (priceOk || drawPriceOk))
+    if (callOk && (priceOk || drawPriceOk)) {
+      return made >= 2
+        ? { action: 'CALL', reasoning: `You were raised with ${what}: strong enough to call, not to raise again.${priceNote}` }
+        : { action: 'CALL', reasoning: `You were raised, but ${outs} outs at this price are worth a call.${priceNote}` }
+    }
+    return raisesFaced === 1
+      ? { action: 'FOLD', reasoning: `You were raised and hold ${what}: a raise here is usually a better hand — fold.` }
+      : { action: 'FOLD', reasoning: `You have been raised ${raisesFaced} times on this street and hold ${what}: that is almost always beaten — fold.` }
+  }
+
+  // Facing a bet
+  if (base.action === 'RAISE') {
+    const semiBluff = equity < 55 && outs >= 12
+    const mayRaise = semiBluff || made >= 3 || (made === 2 && !isRiver)
+    if (mayRaise) return base
+    if (made >= 2 && priceOk) return { action: 'CALL', reasoning: `Top pair on the river: good enough to call, not to raise.${priceNote}` }
+    // fall through to the calling rules with the base answer treated as a call
+  }
+  if (base.action === 'RAISE' || base.action === 'CALL') {
+    if (strength === 'air') {
+      const drawCall = (strongDraw && (priceOk || drawPriceOk)) || (outs >= 4 && priced && needed <= 20 && priceOk)
+      if (drawCall) return base.action === 'CALL' ? base : { action: 'CALL', reasoning: `${outs} outs at this price are worth a call.${priceNote}` }
+      return { action: 'FOLD', reasoning: outs > 0
+        ? `No made hand and only ${outs} outs: not enough to call this bet — fold.`
+        : `No made hand and no draw: the equity shown is against random hands, and a player who bets has more than that — fold.` }
+    }
+    if (strength === 'weak-pair') {
+      const cap = WEAK_PAIR_MAX_PRICE[street] ?? 20
+      const cheap = !priced || needed <= cap
+      if ((cheap && priceOk) || (strongDraw && (priceOk || drawPriceOk))) {
+        return { action: 'CALL', reasoning: `A pair below top pair and a small bet — call.${priceNote}` }
+      }
+      return { action: 'FOLD', reasoning: priceOk
+        ? `A pair below top pair is not enough against a bet this size: the ${pct}% shown counts every hand the bettor could hold, and the hands that bet this much beat you far more often — fold.`
+        : `A pair below top pair is not enough against a bet this size — fold.${priceNote}` }
+    }
+    if (base.action === 'RAISE') return { action: priceOk ? 'CALL' : 'FOLD', reasoning: priceOk ? `Call.${priceNote}` : `The bet is too big — fold.${priceNote}` }
+  }
+  return base
+}
+
+function recommendBase(
   street: string,
   equity: number,
   draws: DrawInfo[],
@@ -1036,7 +1179,8 @@ export function analyzeHand(
   toCall: number = 0,
   rng: Rng = Math.random,
   pot: number = 0,
-  opts: { heroChips?: number; bb?: number } = {}, // hero's stack (caps the call) and the big blind (tells a raise from a limp)
+  // hero's stack (caps the call), the big blind (tells a raise from a limp), and how much raising there has been
+  opts: { heroChips?: number; bb?: number; raisesFaced?: number; preflopRaises?: number } = {},
 ): HandAnalysis {
   const chen = chenScore(holeCards)
   const chenMax = chenPlusScore(holeCards, position)
@@ -1091,7 +1235,9 @@ export function analyzeHand(
   // a raise is a call of more than one big blind (unknowable without the blind).
   const preflopRaised = toCall > 0 && (position === 'BB' || (opts.bb !== undefined && toCall > opts.bb))
 
-  const rec = recommend(streetName, equityVsRange, draws, madeHand, chen, position, toCall > 0, pot > 0 && price ? potOddsNeeded : undefined, preflopRaised)
+  const strength = handStrength(holeCards, community)
+  const rec = recommend(streetName, equityVsRange, draws, madeHand, chen, position, toCall > 0, pot > 0 && price ? potOddsNeeded : undefined, preflopRaised,
+    { strength: community.length >= 3 ? strength : undefined, raisesFaced: opts.raisesFaced, preflopRaises: opts.preflopRaises })
   const action = rec.action
   const discounted = Math.round(equityVsRange) < Math.round(equity)
   const reasoning = discounted
@@ -1111,6 +1257,7 @@ export function analyzeHand(
     probByRiver: Math.round(probRiver * 10) / 10,
     equity: Math.round(equity * 10) / 10,
     equityVsRange: Math.round(equityVsRange * 10) / 10,
+    strength,
     handProbabilities,
     potOddsNeeded: Math.round(potOddsNeeded * 10) / 10,
     callAmount: price?.call ?? 0,
@@ -1119,3 +1266,53 @@ export function analyzeHand(
   }
 }
 
+
+// ─── What the hand is really worth ─────────────────────────────
+/**
+ * How strong the hero's made hand is, counting only what the hole cards add.
+ * The rank alone misleads: "two pair" on a paired board is one pair, and a
+ * pair that is on the board is nothing.
+ *
+ *   air        nothing, or nothing beyond what the board gives everybody
+ *   weak-pair  one pair below top pair (middle, bottom, a pocket pair under the board)
+ *   top-pair   top pair or an overpair
+ *   two-pair   two pair using both hole cards or a hole pair plus a board card pair of the hero's own
+ *   strong     three of a kind or better, made with at least one hole card
+ */
+export type HandStrength = 'air' | 'weak-pair' | 'top-pair' | 'two-pair' | 'strong'
+
+export function handStrength(holeCards: [Card, Card], community: Card[]): HandStrength {
+  if (community.length < 3) return 'air'
+  const full = bestHand(holeCards, community)
+  if (!full) return 'air'
+  const boardCount = new Map<number, number>()
+  for (const c of community) boardCount.set(c.rank, (boardCount.get(c.rank) ?? 0) + 1)
+  const boardMax = Math.max(...community.map(c => c.rank))
+  const boardPairs = [...boardCount.values()].filter(n => n >= 2).length
+  const boardTrips = [...boardCount.values()].some(n => n >= 3)
+  const [h1, h2] = [holeCards[0].rank, holeCards[1].rank]
+  const pocket = h1 === h2
+  // The pair the hole cards make: a pocket pair, or a hole card matching the board
+  const holePairRank = pocket ? h1 : Math.max(boardCount.has(h1) ? h1 : 0, boardCount.has(h2) ? h2 : 0)
+  const onePair = (): HandStrength => {
+    if (holePairRank === 0) return 'air'
+    return holePairRank >= boardMax ? 'top-pair' : 'weak-pair'
+  }
+
+  if (full.rank >= 4) {
+    // A straight or better that is entirely on the board belongs to everyone
+    if (community.length === 5) {
+      const board = bestHand([], community)
+      if (board && board.rank === full.rank && compareScores(board.score, full.score) === 0) return 'air'
+    }
+    return 'strong'
+  }
+  if (full.rank === 3) return boardTrips ? onePair() : 'strong'
+  if (full.rank === 2) {
+    if (boardPairs >= 2) return 'air'
+    if (boardPairs === 1) return onePair()
+    return 'two-pair'
+  }
+  if (full.rank === 1) return boardPairs >= 1 ? 'air' : onePair()
+  return 'air'
+}

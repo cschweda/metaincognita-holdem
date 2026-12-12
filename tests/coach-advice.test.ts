@@ -96,14 +96,23 @@ describe('facing a bet, equity is judged against a betting range', () => {
     expect(facing.equityVsRange).toBeLessThan(facing.equity - 5)
   })
 
-  it('the recommendation uses the discounted figure, so it cannot disagree with the pot-odds verdict', () => {
-    // ~62% vs a random hand would be a "call" against a pot bet needing 33%
-    // either way; against a 2x overbet (needs 40%) only the range view folds.
+  it('a pair below top pair folds to an overbet even when the discounted equity covers the price', () => {
+    // Middle pair shows ~50% against a betting range and the 2x-pot bet needs
+    // 40%, so on equity alone this was a call. It is not: the hands that bet
+    // twice the pot beat middle pair far more often than that (the coach
+    // probe measured these calls as the largest single leak).
     const hole = H('8s', '7d'), board = B('Kh', '8c', '3d')
     const a = analyzeHand(hole, board, 'flop', 1, 'BTN', 200, mulberry32(7), 300)
-    const verdictCall = a.equityVsRange >= a.potOddsNeeded
-    expect(a.action === 'FOLD').toBe(!verdictCall)
-    expect(a.reasoning).toMatch(/betting range|random/i)
+    expect(a.strength).toBe('weak-pair')
+    expect(a.equityVsRange).toBeGreaterThanOrEqual(a.potOddsNeeded)
+    expect(a.action).toBe('FOLD')
+    expect(a.reasoning).toMatch(/pair below top pair/i)
+  })
+
+  it('the same pair calls a small bet', () => {
+    const hole = H('8s', '7d'), board = B('Kh', '8c', '3d')
+    const a = analyzeHand(hole, board, 'flop', 1, 'BTN', 30, mulberry32(7), 130) // 30 into 100: needs 19%
+    expect(a.action).toBe('CALL')
   })
 })
 

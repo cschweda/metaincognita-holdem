@@ -6,6 +6,7 @@ defineOptions({ name: 'replay' })
  * bots use the same decision engine. Shows comparison at the end.
  * Uses shared composables for game state and engine logic.
  */
+import { signedMoney } from '~/utils/chipFormat'
 import config from '@config'
 import { assignPositions } from '~/utils/seats'
 import type { Card, Suit } from '~/utils/cards'
@@ -229,6 +230,7 @@ function startReplay() {
 onUnmounted(() => engine.cleanup())
 
 function endHand() {
+  engine.returnUncalledBet() // a bet nobody matched is not part of the pot
   gs.activeSeat.value = -1
   gs.waitingForHero.value = false
   if (gs.street.value !== 'showdown') {
@@ -282,8 +284,7 @@ function formatPot(n: number): string {
 }
 
 function formatProfit(n: number): string {
-  const sign = n >= 0 ? '+' : ''
-  return `${sign}$${n}`
+  return signedMoney(n)
 }
 
 function resultLabel(result: string): string {
