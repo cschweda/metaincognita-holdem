@@ -18,6 +18,16 @@ export function formatChips(n: number, unit: ChipUnit = '$', bb: number = 1): st
   return `$${n.toFixed(2)}`
 }
 
+/**
+ * A win or loss in dollars with the sign in front of the currency: "+$12",
+ * "−$346", "$0". (Writing the sign after the dollar printed "$-346".)
+ */
+export function signedMoney(n: number, digits?: number): string {
+  const abs = Math.abs(n)
+  const body = digits !== undefined ? abs.toFixed(digits) : Number.isInteger(abs) ? String(abs) : abs.toFixed(2)
+  return (n > 0 ? '+' : n < 0 ? '−' : '') + '$' + body
+}
+
 export type ChipFormatter = (n: number) => string
 
 export const CHIP_FORMAT_KEY: InjectionKey<ChipFormatter> = Symbol('chipFormat')

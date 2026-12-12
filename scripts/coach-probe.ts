@@ -1,0 +1,93 @@
+/**
+ * Coach probe — a hero who does exactly what the coach says, at a table of
+ * the project's own bots. The exploit and composite probes measure the BOTS
+ * (is there a line that beats them?); this one measures the COACH (does its
+ * advice hold up against them?). Before it existed nothing did: a hero
+ * following the coach lost about 26 bb/100 and was advised to put a stack in
+ * with second pair, and every test was green.
+ *
+ * Usage:
+ *   yarn probe:coach                 # 30000 hands x 3 seeds
+ *   yarn probe:coach 10000 7,999
+ *   yarn probe:coach 30000 7 tags    # per-decision breakdown
+ *
+ * (The script sets VITEST=1 to keep exploit-probe.ts, which this imports,
+ * from running its own CLI; see the note in composite-probe.ts.)
+ *
+ * What the probe hero does not have: reads on the opponents (the coach is
+ * given none, so it plays its default advice) and the names in the preflop
+ * situation. Stacks are reset to 100 bb every hand, as in the other probes.
+ * Read the mean over seeds: one seed of 30000 hands has an SE of 3-4 bb/100.
+ */
+import { runStrategy, type ProbeCtx } from './exploit-probe'
+import type { BotAction } from '../app/utils/botDecision'
+import { analyzeHand, handStrength } from '../app/utils/handAnalysis'
+import { coachAdvice, spotSeed } from '../app/utils/coach'
+import { mulberry32 } from '../app/utils/rng'
+import { BASELINE } from './composite-probe'
+
+/** The coach's advice for a probe spot, as the table page builds it. */
+export function coachDecision(c: ProbeCtx, tags = false): BotAction {
+  const opponents = Math.max(c.numActivePlayers - 1, 1)
+  const preflop = c.street === 'preflop'
+  // Raises the hero has faced on this street after putting chips in
+  const key = `raised:${c.street}`
+  const facingRaise = !preflop && c.toCall > 0 && c.playerBet > 0
+  if (facingRaise) c.mem[key] = ((c.mem[key] as number) ?? 0) + 1
+  const a = analyzeHand(c.holeCards, c.community, c.street, opponents, c.position, c.toCall,
+    mulberry32(spotSeed(c.holeCards, c.community, opponents)), c.pot, { heroChips: c.chips, bb: c.bb })
+  const adv = coachAdvice(a, {
+    street: c.street, position: c.position, pot: c.pot, toCall: c.toCall, heroBet: c.playerBet, heroChips: c.chips, bb: c.bb,
+    minRaise: Math.max(c.currentBet * 2, c.bb * 2), canRaise: true, opponent: null, opponentsInHand: opponents,
+    preflop: preflop
+      ? { raises: c.raiseLevel, limpers: c.raiseLevel === 0 ? c.preflopCallers : 0, callers: c.raiseLevel > 0 ? c.preflopCallers : 0, heroRaised: c.wasRaiser }
+      : undefined,
+    raisesFaced: (c.mem[key] as number) ?? 0,
+  })
+  if (tags) {
+    const act = adv.action.toLowerCase()
+    const t = preflop
+      ? `pre ${act} raises=${Math.min(c.raiseLevel, 3)}`
+      : `${c.street} ${act} ${c.toCall === 0 ? 'unbet' : facingRaise ? 'vs-raise' : 'vs-bet'} ${handStrength(c.holeCards, c.community)}`
+    if (!c.mem[t]) { c.mem[t] = 1; c.tag(t) }
+  }
+  if (adv.action === 'RAISE') return { type: 'raise', amount: adv.raiseTo }
+  if (adv.action === 'CALL') return { type: 'call' }
+  if (adv.action === 'CHECK') return { type: 'check' }
+  return c.toCall > 0 ? { type: 'fold' } : { type: 'check' }
+}
+
+export function runCoach(numHands: number, seed: number, depthBB = 100, tags = false) {
+  const r = runStrategy('coach', c => coachDecision(c, tags), numHands, seed, depthBB, 1, { baselineProfile: BASELINE })
+  return { bb100: r.bb100, tagStats: r.tagStats, hands: r.handsPlayed }
+}
+
+/** The solid baseline hero on the same seed: what a sound player makes here. */
+export function runBaseline(numHands: number, seed: number, depthBB = 100) {
+  return runStrategy('base', c => c.base!, numHands, seed, depthBB, 1, { baselineProfile: BASELINE }).bb100
+}
+
+function main() {
+  const args = process.argv.slice(2).filter(a => !a.endsWith('coach-probe.ts'))
+  const hands = parseInt(args[0] ?? '30000', 10)
+  const seeds = (args[1] ?? '20260712,999,7').split(',').map(s => parseInt(s, 10))
+  const tags = args[2] === 'tags'
+  let sumCoach = 0
+  let sumBase = 0
+  for (const seed of seeds) {
+    const r = runCoach(hands, seed, 100, tags)
+    const b = runBaseline(hands, seed)
+    sumCoach += r.bb100
+    sumBase += b
+    console.log(`seed ${String(seed).padEnd(9)} coach ${r.bb100.toFixed(1).padStart(7)} bb/100   solid baseline ${b.toFixed(1).padStart(7)} bb/100`)
+    if (tags) {
+      const rows = Object.entries(r.tagStats).map(([k, v]) => ({ k, n: v.n, bb100: v.net / 2 / hands * 100 })).sort((x, y) => x.bb100 - y.bb100)
+      for (const row of rows.filter(x => Math.abs(x.bb100) >= 1).slice(0, 60)) console.log(`   ${row.bb100.toFixed(1).padStart(7)}  n=${String(row.n).padStart(5)}  ${row.k}`)
+    }
+  }
+  console.log(`mean      coach ${(sumCoach / seeds.length).toFixed(1).padStart(7)} bb/100   solid baseline ${(sumBase / seeds.length).toFixed(1).padStart(7)} bb/100   (${hands} hands x ${seeds.length} seeds)`)
+}
+
+// Importing exploit-probe needs VITEST set (see above), so this file's own CLI
+// is switched on by a variable of its own: `yarn probe:coach` sets both.
+if (process.env.COACH_PROBE) main()

@@ -83,6 +83,11 @@ export interface CoachContext {
    * against that player alone; with others in, their hands matter too.
    */
   opponentsInHand?: number
+  /**
+   * Postflop: how many times the hero has been raised on this street after
+   * putting chips in (bet and raised = 1, re-raised and raised again = 2).
+   */
+  raisesFaced?: number
   /** Formats a chip amount for the text (dollars by default). */
   fmt?: (n: number) => string
 }
@@ -205,7 +210,11 @@ export function coachAdvice(a: HandAnalysis, ctx: CoachContext): CoachAdvice {
 
   type Decision = { action: CoachAction; reasoning: string; kind: 'value' | 'thin' | 'semi-bluff'; note: string }
   const decide = (eq: number, chen: number): Decision => {
-    const base = recommend(ctx.street, eq, a.draws, a.madeHand, chen, ctx.position, facingBet, needed, preflopRaised)
+    const base = recommend(ctx.street, eq, a.draws, a.madeHand, chen, ctx.position, facingBet, needed, preflopRaised, {
+      strength: preflop ? undefined : a.strength,
+      raisesFaced: ctx.raisesFaced,
+      preflopRaises: ctx.preflop?.raises,
+    })
     let { action, reasoning } = base
     let kind: Decision['kind'] = !preflop && action === 'RAISE' && eq < 55 ? 'semi-bluff' : 'value'
     let note = ''

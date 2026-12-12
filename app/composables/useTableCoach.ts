@@ -8,7 +8,7 @@ import { computed, ref, watch, type ComputedRef, type Ref } from 'vue'
 import type { Card } from '~/utils/cards'
 import { analyzeHand, type HandAnalysis } from '~/utils/handAnalysis'
 import { computeObservedStats, emptyObservedStats, type RecordedHandLike } from '~/utils/observedStats'
-import { readOpponent, pickFocusOpponent, FOCUS_REASON_LABEL } from '~/utils/opponentRead'
+import { readOpponent, pickFocusOpponent, raisesFacedThisStreet, FOCUS_REASON_LABEL } from '~/utils/opponentRead'
 import { coachAdvice, gradeDecision, readPreflopSituation, spotSeed, type CoachAdvice, type HeroDecision } from '~/utils/coach'
 import { mulberry32 } from '~/utils/rng'
 import type { useGameState } from '~/composables/useGameState'
@@ -40,6 +40,18 @@ export function useTableCoach(o: {
   // ── The hero's hand ──
   // Real pot and call amounts: the advice compares equity with the price of
   // the call, so it re-runs when the bet in front of the hero changes.
+  // How much raising there has been: a pot raised twice is not the spot a
+  // single bet is, and the advice (here and in the coach) depends on it.
+  const preflopSituation = computed(() => {
+    const hero = gs.hero.value
+    if (!hero || gs.street.value !== 'preflop') return undefined
+    return readPreflopSituation(gs.handActionLog.value, gs.playerStates.value.map(p => p.name), hero.name)
+  })
+  const raisesFaced = computed(() => {
+    const hero = gs.hero.value
+    if (!hero) return 0
+    return raisesFacedThisStreet(gs.handActionLog.value, gs.playerStates.value.map(p => p.name), hero.name)
+  })
   const analysis = computed<HandAnalysis | null>(() => {
     const hole = gs.heroHoleCards.value as [Card, Card] | null
     if (!hole) return null
@@ -57,7 +69,7 @@ export function useTableCoach(o: {
       // time the pot changed.
       mulberry32(spotSeed(hole, board, opponentCount)),
       gs.pot.value,
-      { heroChips: gs.hero.value?.chips || 0, bb: o.bb.value },
+      { heroChips: gs.hero.value?.chips || 0, bb: o.bb.value, raisesFaced: raisesFaced.value, preflopRaises: preflopSituation.value?.raises },
     )
   })
 
@@ -105,7 +117,6 @@ export function useTableCoach(o: {
   const advice = computed<CoachAdvice | null>(() => {
     const hero = gs.hero.value
     if (!analysis.value || !hero || hero.folded || !gs.dealt.value || gs.street.value === 'showdown') return null
-    const names = gs.playerStates.value.map(p => p.name)
     const target = autoFocus.value ? opponents.value.find(x => x.name === autoFocus.value!.name)?.read ?? null : null
     return coachAdvice(analysis.value, {
       street: gs.street.value,
@@ -117,7 +128,8 @@ export function useTableCoach(o: {
       bb: o.bb.value,
       minRaise: gs.minRaise.value,
       canRaise: gs.heroCanRaise.value,
-      preflop: gs.street.value === 'preflop' ? readPreflopSituation(gs.handActionLog.value, names, hero.name) : undefined,
+      preflop: preflopSituation.value,
+      raisesFaced: raisesFaced.value,
       opponent: target,
       opponentsInHand: Math.max(gs.activePlayers.value.length - 1, 0),
       fmt: o.fmt,

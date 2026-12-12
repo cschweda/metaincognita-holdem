@@ -13,7 +13,7 @@ import { HAND_RANK_NAMES, type HandAnalysis, callPrice } from '~/utils/handAnaly
 import type { CoachAdvice, CoachAction } from '~/utils/coach'
 import type { CoachMode, CoachReviewEntry } from '~/components/CoachCard.vue'
 import type { OpponentEntry } from '~/components/OpponentCard.vue'
-import { useChipFormat } from '~/utils/chipFormat'
+import { useChipFormat, signedMoney } from '~/utils/chipFormat'
 import { getRelevantRanges, getActionRange, categorizeHands } from '~/utils/ranges'
 
 export type PanelDialog = 'breakdown' | 'session' | 'ranges'
@@ -289,7 +289,7 @@ function isInRange(hands: string[]): boolean {
                 </div>
                 <div class="text-sm font-mono text-white">{{ sp.cards }}</div>
                 <div v-if="sp.hand" class="text-xs text-gray-300 mt-0.5">{{ sp.hand }}</div>
-                <div v-if="sp.isHero && !heroWon" class="text-red-400 font-mono font-bold text-sm mt-1">{{ (heroNetProfit || 0) >= 0 ? '+' : '' }}${{ heroNetProfit || 0 }}</div>
+                <div v-if="sp.isHero && !heroWon" class="text-red-400 font-mono font-bold text-sm mt-1">{{ signedMoney(heroNetProfit || 0) }}</div>
                 <div v-if="sp.isWinner" class="text-green-400 font-mono font-bold text-sm mt-1">+${{ winAmount || 0 }}</div>
               </div>
             </div>
@@ -299,7 +299,7 @@ function isInRange(hands: string[]): boolean {
                 <div class="text-[0.6rem] text-red-400/70 uppercase mb-1">Your Hand</div>
                 <div v-if="holeCards" class="text-sm font-mono text-white">{{ formatHoleCards(holeCards) }}</div>
                 <div v-if="analysis?.handDescription" class="text-xs text-gray-300 mt-1">{{ analysis.handDescription }}</div>
-                <div class="text-red-400 font-mono font-bold text-sm mt-1">{{ (heroNetProfit || 0) >= 0 ? '+' : '' }}${{ heroNetProfit || 0 }}</div>
+                <div class="text-red-400 font-mono font-bold text-sm mt-1">{{ signedMoney(heroNetProfit || 0) }}</div>
               </div>
               <div class="bg-green-900/15 border border-green-800/20 rounded-lg p-3">
                 <div class="text-[0.6rem] text-green-400/70 uppercase mb-1">{{ winnerName }}</div>
@@ -547,7 +547,7 @@ function isInRange(hands: string[]): boolean {
                 <span class="text-xs text-gray-400 border-b border-dotted border-gray-600 cursor-help">Expected Value</span>
               </UTooltip>
               <span class="text-lg font-bold font-mono tabular-nums min-w-[4rem] text-right" :class="expectedValue >= 0 ? 'text-green-400' : 'text-red-400'">
-                {{ expectedValue >= 0 ? '+' : '' }}${{ expectedValue.toFixed(1) }}
+                {{ signedMoney(expectedValue, 1) }}
               </span>
             </div>
             <div class="text-[0.6rem] mt-0.5" :class="expectedValue >= 0 ? 'text-green-500/70' : 'text-red-500/70'">
@@ -627,7 +627,7 @@ function isInRange(hands: string[]): boolean {
                 class="text-2xl font-bold font-mono tabular-nums"
                 :class="sessionStats.totalProfit >= 0 ? 'text-green-400' : 'text-red-400'"
               >
-                {{ sessionStats.totalProfit >= 0 ? '+' : '' }}${{ sessionStats.totalProfit }}
+                {{ signedMoney(sessionStats.totalProfit) }}
               </div>
               <div class="text-[0.6rem] text-gray-400 uppercase">Profit / Loss</div>
             </div>
