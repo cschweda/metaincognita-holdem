@@ -30,7 +30,7 @@
 import type { HandRecord, PlayerHand } from '~/composables/useSessionStats'
 import type { Card, Suit } from './cards'
 import { bestHand } from './handAnalysis'
-import { calculateSidePots, awardPots } from './sidePots'
+import { calculateSidePots, awardPots, chipUnitFor } from './sidePots'
 
 export interface PokerStarsExportOptions {
   /**
@@ -403,7 +403,7 @@ export function toPokerStarsFormat(
       return { id, holeCards: s ? holeOf(s) : null }
     })
     sidePots.forEach((pot, i) => {
-      const { awards } = awardPots([pot], everySeat, community, buttonSeat)
+      const { awards } = awardPots([pot], everySeat, community, buttonSeat, chipUnitFor(bb))
       const label = sidePots.length === 1 ? 'pot'
         : i === 0 ? 'main pot'
         : sidePots.length === 2 ? 'side pot' : `side pot-${i}`

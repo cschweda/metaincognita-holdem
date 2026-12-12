@@ -136,7 +136,7 @@ describe('bands', () => {
 describe('the read', () => {
   it('is neutral with no sample', () => {
     const r = readHeroStyle(createHeroStyleState(), CFG)
-    expect(r).toEqual({ looseness: 0, reraiseLean: 0, betLean: 0, stealLean: 0, vpip: null, threeBetRate: null, postflopAggression: null, shownWeakShare: null, stealRate: null })
+    expect(r).toEqual({ looseness: 0, reraiseLean: 0, betLean: 0, stealLean: 0, openJamRate: null, reJamRate: null, vpip: null, threeBetRate: null, postflopAggression: null, shownWeakShare: null, stealRate: null })
     expect(r).toEqual(NO_STYLE_READ)
   })
 

@@ -15,10 +15,11 @@ import type { GameSettings } from '~/components/SetupScreen.vue'
 import { decideBotAction, applyTilt, updateTilt, decayTilt, createTiltState, effectiveTiltSeverity } from '~/utils/botDecision'
 import { parseHeroHandRecord, actedInLine } from '~/utils/heroRecord'
 import { bestHand, HAND_RANK_NAMES, describeHand } from '~/utils/handAnalysis'
-import { calculateSidePots, awardPots, showdownOutcome } from '~/utils/sidePots'
+import { calculateSidePots, awardPots, showdownOutcome, chipUnitFor } from '~/utils/sidePots'
 import { actsLastPostflop } from '~/utils/bettingEngine'
 import { recordedBotSpec } from '~/utils/botConfig'
 import type { HeroProfile } from '~/utils/botDecision'
+import { livePotShare } from '~/utils/botDecision'
 import { createHeroStyleState, noteHeroStyleAction, finishHeroStyleHand, readHeroStyle, tableScale, describeHeroImage, isStealSeat, styleForHand } from '~/utils/heroStyle'
 import type { HeroImage } from '~/utils/heroStyle'
 import { readPreflopSituation } from '~/utils/coach'
@@ -97,9 +98,26 @@ function startCareerSession() {
 function endCareerSession(endedBy: 'leave' | 'felted' | 'timeout') {
   engine.cleanup() // leaving mid-hand: kill pending bot actions/street advances
   const cashOut = endedBy === 'felted' ? 0 : (gs.hero.value?.chips ?? 0)
-  careerStore.settle(cashOut, session.value.handsPlayed, endedBy)
+  // Retiring on the career page while this table was still open has already
+  // closed the run: there is nothing left to settle, and settle() would throw
+  try { careerStore.settle(cashOut, session.value.handsPlayed, endedBy) }
+  catch { /* the run was archived elsewhere; the table is still cleared below */ }
   careerMode.value = false
+  // The table is over. This page is kept alive, so anything left here is
+  // what the next visit finds: a settled career table that still deals, or
+  // (the bug) seats whose stacks the next session inherited.
+  clearTable()
   navigateTo('/career')
+}
+
+/** Empty the table: no seats, no board, back to the setup screen. */
+function clearTable() {
+  if (timeoutTimer) clearTimeout(timeoutTimer)
+  phase.value = 'setup'
+  settings.value = null
+  gs.playerStates.value = []
+  gs.allCommunity.value = []
+  gs.dealt.value = false
 }
 
 // ─── KeepAlive: freeze the game while another route is shown ──
@@ -148,7 +166,8 @@ function handleTimeout() {
     // style read, when it was the hero's turn (it can be a passed 3-bet chance)
     if (gs.waitingForHero.value && !heroState.folded) noteHeroStyle('fold')
     gs.waitingForHero.value = false
-    if (!heroState.folded) {
+    // All-in already: the chips are in and the hand plays out, nothing to fold
+    if (!heroState.folded && heroState.chips > 0) {
       heroState.folded = true
       heroState.lastAction = 'fold'
       gs.handActionLog.value.push(`${heroState.name} folds`)
@@ -172,6 +191,8 @@ function handleTimeout() {
 function resumeFromTimeout() {
   phase.value = 'table'
   resetTimeout()
+  // A hero with no chips is not dealt in: the table shows the rebuy choice
+  if (gs.hero.value && gs.hero.value.chips <= 0) return
   dealNewHand()
 }
 
@@ -390,6 +411,9 @@ const engine = useGameEngine({
         position: positions.value[p.id] || '',
         inPosition: actsLastPostflop(gs.playerStates.value, gs.dealerSeat.value, p.id),
         facingHeroBet: lastAggressor?.id === 0,
+        facingAllIn: !!lastAggressor && lastAggressor.chips === 0,
+        toActBehind: Math.max(gs.needsToAct.value.size - (gs.needsToAct.value.has(p.id) ? 1 : 0), 0),
+        livePotShare: livePotShare(gs.playerStates.value.filter(o => !o.eliminated)),
         holeCards: p.holeCards ?? undefined,
         // Street-sliced board only — decideBotAction re-slices defensively,
         // but never hand the full runout to a decision in the first place.
@@ -423,6 +447,9 @@ const coach = useTableCoach({
   heroPosition,
   bb,
   fmt,
+  // The coach is told how the table reads the hero: the bots act on it
+  heroImage: () => styleForHand(currentHeroStyleRead(), heroInStealSeat(), config.strategy.heroStyle),
+  imageBlend: config.strategy.heroStyle,
 })
 
 function openBotProfile(name: string) {
@@ -544,10 +571,19 @@ onUnmounted(() => window.removeEventListener('keydown', onGameKeydown))
 function handleStart(gameSettings: GameSettings) {
   engine.cleanup() // invalidate any pending timers/loops from a prior game
   engine.resetTableReads() // a new table is a new read
+  // A new game never deals from an old table's seats: the deal keeps each
+  // seat's chips and busted flag from the hand before, and a career session
+  // started over a practice table took that table's $200 stack for a $50
+  // buy-in (or a busted hero's $0, with the buy-in already debited)
+  gs.playerStates.value = []
+  gs.allCommunity.value = []
+  gs.dealt.value = false
   // One distinct, log-safe name per seat (utils/seatNames.ts)
   const seatNames = uniqueSeatNames(
     cleanHeroName(gameSettings.heroName, config.betting.defaultHeroName),
-    gameSettings.botConfigs.map(b => b.name),
+    // Bot names are free text on the setup screen: the same cleaning as the hero's,
+    // so none can pass for a street marker or a result line in the hand log
+    gameSettings.botConfigs.map((b, i) => cleanHeroName(b.name, `Bot ${i + 1}`)),
   )
   settings.value = {
     ...gameSettings,
@@ -591,9 +627,11 @@ function currentHeroStyleRead() {
   return readHeroStyle(heroStyle, config.strategy.heroStyle,
     tableScale(seatsInPlay(), config.strategy.heroStyle.perSeatScale))
 }
+/** A preflop raise of this share of the stack or more is counted as a shove. */
+const JAM_STACK_SHARE = 0.4
 // The same read in words, for the status line; refreshed when a hand ends
 const heroImage = ref<HeroImage | null>(null)
-function noteHeroStyle(type: 'fold' | 'check' | 'call' | 'raise') {
+function noteHeroStyle(type: 'fold' | 'check' | 'call' | 'raise', raiseTo?: number) {
   const street = gs.street.value
   const hero = gs.hero.value
   if (!hero || (street !== 'preflop' && street !== 'flop' && street !== 'turn' && street !== 'river')) return
@@ -604,6 +642,9 @@ function noteHeroStyle(type: 'fold' | 'check' | 'call' | 'raise') {
     street,
     type,
     preflopRaisesBefore: situation?.raises,
+    // All-in, or 40% of the stack: a shove in all but name
+    jam: street === 'preflop' && type === 'raise' && raiseTo !== undefined
+      && raiseTo >= JAM_STACK_SHARE * (hero.chips + hero.betThisRound),
     firstInLate: street === 'preflop' && situation?.raises === 0 && situation.limpers === 0 && heroInStealSeat(),
   }, config.strategy.heroStyle)
 }
@@ -620,6 +661,7 @@ function heroFold() {
 }
 function heroCheck() {
   if (!gs.heroTurn.value) return
+  if (gs.toCall.value > 0) return // a check is not an answer to a bet, whoever asks for it
   coach.noteDecision({ type: 'check' })
   noteHeroStyle('check')
   engine.handleCheck()
@@ -638,7 +680,7 @@ function heroRaise(amount: number) {
   // call or fold, and a "raise" (the R key) must not be logged as a bet size.
   if (!gs.heroCanRaise.value) { heroCall(); return }
   coach.noteDecision({ type: 'raise', amount })
-  noteHeroStyle('raise')
+  noteHeroStyle('raise', amount)
   if (gs.street.value !== 'preflop' && gs.pot.value > 0) {
     heroProfileStore.recordHeroBetSizing(amount / gs.pot.value)
     heroPendingSizings.push(amount / gs.pot.value)
@@ -814,6 +856,7 @@ function endHand() {
       gs.playerStates.value.map(p => ({ id: p.id, holeCards: p.holeCards })),
       community,
       gs.dealerSeat.value,
+      chipUnitFor(bb.value),
     )
 
     // Pay the pots, then say who won (utils/sidePots.ts: showdownOutcome)
@@ -891,7 +934,11 @@ function endHand() {
     }
     heroProfileStore.finalizeHandSizing(heroAtShowdown ? { shown: true, strong: heroStrong } : null)
     finishHeroStyleHand(heroStyle, heroAtShowdown ? (heroStrong ? 'strong' : 'weak') : null, config.strategy.heroStyle)
-    heroImage.value = describeHeroImage(currentHeroStyleRead(), config.strategy.heroStyle, seatsInPlay())
+    // The badge describes a steadier read than the bots act on (see
+    // badgeThreeBetPriorChances): it should not flicker on a run of luck
+    const badgeCfg = { ...config.strategy.heroStyle, threeBetPriorChances: config.strategy.heroStyle.badgeThreeBetPriorChances }
+    heroImage.value = describeHeroImage(
+      readHeroStyle(heroStyle, badgeCfg, tableScale(seatsInPlay(), badgeCfg.perSeatScale)), config.strategy.heroStyle, seatsInPlay())
     if (heroAtShowdown && heroPendingSizings.length > 0) {
       const avg = heroPendingSizings.reduce((sum, x) => sum + x, 0) / heroPendingSizings.length
       nemesisStore.recordSizing(avg, heroStrong)
@@ -953,12 +1000,7 @@ function handleRebuy() {
 
 function backToSetup() {
   engine.cleanup() // mid-hand exit: stop pending bot actions/street advances
-  if (timeoutTimer) clearTimeout(timeoutTimer)
-  phase.value = 'setup'
-  settings.value = null
-  gs.playerStates.value = []
-  gs.allCommunity.value = []
-  gs.dealt.value = false
+  clearTable()
 }
 
 // Chip amounts everywhere on the table page, in the unit the player chose
@@ -1172,7 +1214,7 @@ if (import.meta.dev) {
           <h1 class="font-semibold text-white">
             {{ settings?.playerCount === 6 ? '6-Max ' : settings?.playerCount === 2 ? 'Heads-up ' : '' }}NL Hold'em ${{ stake?.sb }}/${{ stake?.bb }}
           </h1>
-          <span class="text-gray-400 font-mono text-xs">Hand #{{ session.handsPlayed + (gs.dealt.value ? 1 : 0) }}</span>
+          <span class="text-gray-400 font-mono text-xs">Hand #{{ session.handsPlayed + (gs.dealt.value && gs.street.value !== 'showdown' ? 1 : 0) }}</span>
           <span class="text-xs px-2 py-0.5 rounded bg-gray-800 text-gray-300 uppercase tracking-wide">
             {{ gs.street.value }}
           </span>
@@ -1626,6 +1668,7 @@ if (import.meta.dev) {
             @profile="openBotProfile"
             @export-json="downloadJSON"
             @export-csv="downloadCSV"
+            :can-reset-session="!careerMode"
             @reset-session="resetSession"
           />
         </div>

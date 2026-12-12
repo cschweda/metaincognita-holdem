@@ -7,7 +7,8 @@
  * bb/100 at 6 to 10 big blinds where the bots' own logic broke even.
  */
 import { describe, it, expect } from 'vitest'
-import { coachAdvice, equityVsRangeWidth, COACH_PUSH_FOLD_BB, COACH_SHORT_BAND_BB, type CoachContext } from '../app/utils/coach'
+import { equityVsRangeWidth } from '../app/utils/rangeEquity'
+import { coachAdvice, COACH_PUSH_FOLD_BB, COACH_SHORT_BAND_BB, type CoachContext } from '../app/utils/coach'
 import { analyzeHand, priceSentence } from '../app/utils/handAnalysis'
 import { handPercentile } from '../app/utils/ranges'
 import { mulberry32 } from '../app/utils/rng'
@@ -132,7 +133,7 @@ describe('a call for all the chips is decided by the price', () => {
   }, 120_000)
   it('a second player all-in makes the call much tighter', () => {
     const one = (h: [Card, Card]) => advise(h, { position: 'BB', stack: 14, bet: 2, toCall: 14, pot: 19, preflop: pre({ raises: 1 }) }).action
-    const two = (h: [Card, Card]) => advise(h, { position: 'BB', stack: 14, bet: 2, toCall: 14, pot: 35, preflop: pre({ raises: 2 }) }).action
+    const two = (h: [Card, Card]) => advise(h, { position: 'BB', stack: 14, bet: 2, toCall: 14, pot: 35, preflop: pre({ raises: 2, allIns: 2 }) }).action
     expect(one(H('As', '9d'))).toBe('CALL')
     expect(two(H('As', '9d'))).toBe('FOLD')
     expect(two(H('As', 'Ad'))).toBe('CALL')
@@ -152,7 +153,8 @@ describe('facing a raise with a short stack: all-in or fold, never a call', () =
           const inFront = pos === 'BB' ? 2 : 0
           const adv = advise(H(x, y), { position: pos, stack: stackBB * 2 - inFront, bet: inFront, toCall: 5 - inFront, pot: 8, preflop: pre({ raises: 1 }) })
           const where = `${x}${y} ${pos} ${stackBB}bb`
-          expect(adv.action, where).not.toBe('CALL')
+          // (the big blind closes the action: from 12 big blinds up it may call at the price, Round 15)
+          if (!(pos === 'BB' && stackBB >= 12)) expect(adv.action, where).not.toBe('CALL')
           if (adv.action === 'RAISE') expect(adv.isAllIn, where).toBe(true)
         }
       }

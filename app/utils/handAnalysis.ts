@@ -1090,7 +1090,7 @@ function recommendBase(
         ? { action: 'RAISE', reasoning: `Monster draw with ${totalDrawOuts} outs (${pct}% equity) — semi-bluff raise.` }
         : { action: 'RAISE', reasoning: `Monster draw with ${totalDrawOuts} outs (${pct}% equity) — semi-bluff bet.` }
     }
-    if (!facingBet) return { action: 'CHECK', reasoning: `${outsNote}Check to see a free card.` }
+    if (!facingBet) return { action: 'CHECK', reasoning: street === 'river' ? 'Not strong enough to bet for value — check.' : `${outsNote}Check to see a free card.` }
     if (priceOk) {
       return { action: 'CALL', reasoning: priced
         ? `${outsNote}${pct}% equity covers the ${needed}% this call needs — call.`

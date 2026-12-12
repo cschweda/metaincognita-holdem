@@ -114,7 +114,10 @@ describe('river defense scales with bet size', () => {
 
   it('top pair calls a small bet and folds enough to a big one', () => {
     expect(third.byClass['top pair']).toBeGreaterThan(0.85)
-    expect(over.byClass['top pair']).toBeLessThan(0.65)
+    // (Round 15: a hand that checked is near the top of a capped range and
+    // defends 1.5x as much; the value-overbet cell stayed negative with it)
+    expect(over.byClass['top pair']).toBeLessThan(0.85)
+    expect(over.byClass['top pair']).toBeLessThan(third.byClass['top pair'])
   })
 
   it('air still folds and monsters still continue', () => {
