@@ -7,7 +7,8 @@
  * The presets, the slider and the box only CHOOSE a size; the raise button
  * (or the R key) is what puts the chips in, and it always says how many.
  * Before the flop the presets are multiples of the big blind (or of the raise
- * being faced); after it they are fractions of the pot.
+ * being faced) followed by half, three-quarter and full pot; after it they are
+ * fractions of the pot.
  *
  * Stays on screen while the hero waits (`enabled: false` dims it and makes it
  * inert), so the table does not jump when the turn arrives.
@@ -78,7 +79,17 @@ const potOddsPct = computed(() => {
 
 interface Preset { label: string; amount: number; raw: number; tooLow: boolean; hint: string }
 
+const POT_FRACTIONS = [
+  { label: '⅓', mult: 1 / 3, what: 'A third of the pot' },
+  { label: '½', mult: 0.5, what: 'Half the pot' },
+  { label: '¾', mult: 0.75, what: 'Three quarters of the pot' },
+  { label: 'Pot', mult: 1, what: 'The pot' },
+]
+
 const presets = computed<Preset[]>(() => {
+  const state = { pot: props.pot, toCall: props.toCall, heroBet: props.heroBet }
+  const potPresets = (fractions: typeof POT_FRACTIONS) =>
+    fractions.map(f => make(f.label, potFractionRaiseTo(state, f.mult, chipUnitFor(props.bb)), f.what))
   const make = (label: string, raw: number, what: string): Preset => ({
     label, raw, amount: clamp(raw), tooLow: raw < props.minRaise,
     hint: raw < props.minRaise
@@ -90,15 +101,12 @@ const presets = computed<Preset[]>(() => {
     // Unraised pot: multiples of the big blind. Facing a raise: multiples of it.
     const base = currentBet > props.bb ? currentBet : props.bb
     const of = currentBet > props.bb ? 'the raise' : 'the big blind'
-    return [2.5, 3, 4].map(m => make(`${m}×`, Math.round(m * base * 100) / 100, `${m} times ${of}`))
+    return [
+      ...[2.5, 3, 4].map(m => make(`${m}×`, Math.round(m * base * 100) / 100, `${m} times ${of}`)),
+      ...potPresets(POT_FRACTIONS.slice(1)),
+    ]
   }
-  const state = { pot: props.pot, toCall: props.toCall, heroBet: props.heroBet }
-  return [
-    { label: '⅓', mult: 1 / 3, what: 'A third of the pot' },
-    { label: '½', mult: 0.5, what: 'Half the pot' },
-    { label: '¾', mult: 0.75, what: 'Three quarters of the pot' },
-    { label: 'Pot', mult: 1, what: 'The pot' },
-  ].map(f => make(f.label, potFractionRaiseTo(state, f.mult, chipUnitFor(props.bb)), f.what))
+  return potPresets(POT_FRACTIONS)
 })
 
 function setRaise(amount: number) {
