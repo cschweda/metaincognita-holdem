@@ -17,6 +17,7 @@
  *   yarn probe:leaks 10000 2001,2002,2003  # hands, seeds
  *   yarn probe:leaks 10000 - jam           # only cells whose name contains "jam"
  */
+import { handStrength } from '../app/utils/handAnalysis'
 import { runStrategy, STRATEGIES, type ProbeCtx } from './exploit-probe'
 import type { BotAction } from '../app/utils/botDecision'
 import { BASELINE } from './composite-probe'
@@ -51,6 +52,19 @@ export const LINES: Record<string, Fn> = {
   'flop-shove': c => (c.street === 'flop' && c.toCall === 0 && c.base!.type === 'check' && c.chips > 0 ? jam(c) : c.base!),
   /** Sound play, but shove any river the baseline would have checked. */
   'river-shove': c => (c.street === 'river' && c.toCall === 0 && c.base!.type === 'check' && c.chips > 0 ? jam(c) : c.base!),
+  /** Sound play, but bet three quarters of the pot on any river it would have checked. */
+  'river-75': c => (c.street === 'river' && c.toCall === 0 && c.base!.type === 'check' && c.chips > 0
+    ? { type: 'raise', amount: Math.min(Math.max(Math.round(c.pot * 0.75), c.bb), c.chips) + c.playerBet }
+    : c.base!),
+  /**
+   * Sound play, but fold one pair or less to a river bet of about 40% of the
+   * pot or more (c.pot holds the bet). It earns only if the bots' river bets
+   * are value too often: they do not bluff enough there.
+   */
+  'fold-river-pair': c => (c.street === 'river' && c.toCall >= 0.3 * c.pot && c.base!.type !== 'fold'
+    && ['air', 'weak-pair', 'top-pair'].includes(handStrength(c.holeCards, c.community))
+    ? { type: 'fold' }
+    : c.base!),
   /** Limp in with every hand the baseline would have raised first in. */
   'limp-all': c => (c.street === 'preflop' && c.raiseLevel === 0 && c.toCall > 0 && c.base!.type === 'raise' ? { type: 'call' } : c.base!),
 }
@@ -89,6 +103,9 @@ export const CELLS: LeakCell[] = [
   cell('bet-1bb', 8, 100), cell('bet-1bb-river', 8, 100), cell('bet-1bb', 6, 100),
   // River shove in position, and limping
   cell('river-shove-ip', 8, 100), cell('limp-all', 8, 100),
+  // Round 16, open: river bets at 40bb, and folding one pair to the bots' river bets
+  cell('river-75', 8, 40), cell('river-75', 6, 40),
+  cell('fold-river-pair', 2, 100), cell('fold-river-pair', 3, 100), cell('fold-river-pair', 6, 100), cell('fold-river-pair', 8, 100),
 ]
 
 export interface LeakResult { cell: LeakCell; line: number; base: number; delta: number; se: number; seeds: number }

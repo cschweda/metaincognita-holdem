@@ -133,6 +133,9 @@ export interface CoachAdvice {
 }
 
 const dollars = (n: number) => (Number.isInteger(n) ? `$${n}` : `$${n.toFixed(2)}`)
+/** "Fred calls a lot", "Dom Twan is loose and aggressive": some labels are verbs, some are descriptions. */
+const DESCRIPTIONS = new Set<OpponentRead['type']>(['tag', 'lag', 'balanced'])
+const withLabel = (o: OpponentRead) => `${o.name} ${DESCRIPTIONS.has(o.type) ? 'is ' : ''}${o.label}`
 const LATE = ['BTN', 'CO', 'D', 'D/SB', 'D/BTN']
 const BUTTON = ['BTN', 'D', 'D/BTN', 'D/SB']
 /**
@@ -500,12 +503,12 @@ export function coachAdvice(a: HandAnalysis, ctx: CoachContext): CoachAdvice {
         // A bluff needs a fold, and this player does not fold
         action = 'CHECK'
         reasoning = `A draw, and ${opp!.name} will not fold to a bet — take the free card instead of bluffing.`
-        note = `${opp!.name} ${opp!.label}, so the semi-bluff is off.`
+        note = `${withLabel(opp!)}, so the semi-bluff is off.`
       } else if (action === 'CHECK' && (a.strength === 'weak-pair' || a.strength === 'top-pair') && eq >= 55) {
         action = 'RAISE'
         kind = 'thin'
         reasoning = `One pair is ahead of the hands ${opp!.name} calls with — bet it for value instead of checking.`
-        note = `${opp!.name} ${opp!.label}, so a pair is worth a bet.`
+        note = `${withLabel(opp!)}, so a pair is worth a bet.`
       }
     }
     return { action, reasoning, kind, note }
@@ -538,8 +541,8 @@ export function coachAdvice(a: HandAnalysis, ctx: CoachContext): CoachAdvice {
 
   if (shift !== 0 && opp) {
     note = shift < 0
-      ? `${opp.name} ${opp.label}, so this bet is taken seriously: equity judged at ${Math.round(equity)}%, not ${Math.round(a.equityVsRange)}%.`
-      : `${opp.name} ${opp.label}, so this bet is trusted less: equity judged at ${Math.round(equity)}%, not ${Math.round(a.equityVsRange)}%.`
+      ? `${withLabel(opp)}, so this bet is taken seriously: equity judged at ${Math.round(equity)}%, not ${Math.round(a.equityVsRange)}%.`
+      : `${withLabel(opp)}, so this bet is trusted less: equity judged at ${Math.round(equity)}%, not ${Math.round(a.equityVsRange)}%.`
   }
 
   // The hero's own image. The bots act on it, so the advice says what it
