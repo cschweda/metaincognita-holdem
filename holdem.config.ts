@@ -296,7 +296,8 @@ export default {
       strongShield: 0.45,   // ...plus this much at the top of the class
       strongMin: 0.25,
       strongMax: 0.97,
-      weakBase: 0.95,       // second pair and worse: share of MDF
+      weakBase: 1.10,       // second pair and worse: share of MDF in the middle of the class
+      weakSlope: 0.8,       // ...from 0.4 less at the bottom (ace-high) to 0.4 more at the top
       weakMin: 0.05,
       weakMax: 0.85,
       // River bluffs (Round 17). A bet of half the pot to the full pot needs

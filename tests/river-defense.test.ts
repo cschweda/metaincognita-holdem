@@ -107,6 +107,30 @@ describe('river defense scales with bet size', () => {
     expect(over.overall).toBeLessThan(0.48)
   })
 
+  it('a good second pair calls far more often than ace-high', () => {
+    const board: Card[] = [
+      { rank: 13, suit: 'clubs' }, { rank: 11, suit: 'hearts' }, { rank: 7, suit: 'spades' },
+      { rank: 4, suit: 'diamonds' }, { rank: 2, suit: 'clubs' },
+    ]
+    const calls = (hole: [Card, Card]) => {
+      const rng = mulberry32(3)
+      let n = 0
+      for (let i = 0; i < 4000; i++) {
+        const a = decideBotAction(profileOf('Solid Sam'), {
+          street: 'river', toCall: 45, pot: 105, currentBet: 45, playerBet: 0,
+          chips: 80 * BB, bb: BB, numActivePlayers: 2, position: 'BB', holeCards: hole, community: board,
+          checkedThisStreet: true, streetHistory: { flop: 'call', turn: 'check' }, preflopCallers: 1, rng,
+        })
+        if (a.type !== 'fold') n++
+      }
+      return n / 4000
+    }
+    const secondPair = calls([{ rank: 11, suit: 'spades' }, { rank: 12, suit: 'diamonds' }])
+    const aceHigh = calls([{ rank: 14, suit: 'spades' }, { rank: 9, suit: 'diamonds' }])
+    expect(secondPair).toBeGreaterThan(aceHigh + 0.15)
+    expect(secondPair).toBeGreaterThan(0.6)
+  })
+
   it('is monotone non-increasing in bet size', () => {
     expect(pot.overall).toBeLessThanOrEqual(third.overall)
     expect(over.overall).toBeLessThanOrEqual(pot.overall)
