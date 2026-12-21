@@ -1630,13 +1630,23 @@ function decidePostflopCore(profile: BotProfile, ctx: DecisionContext, _rand: nu
         * rangeAdv * riverScareCard
       : 1.0
 
+    // Bluffing into two or more players has to get through all of them
+    const riverMultiMod = numActivePlayers > 2 ? STRAT.river.multiwayBluffMod : 1.0
+
+    // How much this bot likes to bluff. A power below 1 keeps a nit under a
+    // maniac without letting a small rise in either stat (a calm player's
+    // tilt) swing a rate this size
+    const bluffiness = Math.max(profile.bluffFreq * profile.aggression, 0)
+    const riverBluffLean = bluffiness ** STRAT.river.bluffLeanPower
+      * (bluffiness < STRAT.river.timidBelow ? STRAT.river.timidBluffMod : 1.0)
+
     // Fix 8: Improved river barrel — considers whether river completed draws
     if (betOnTurn && ctx.street === 'river') {
       // River polarization: only bet monsters (value) and air (bluffs).
       // Medium-strength hands check to avoid value-owning themselves.
       // IP bluffs more on the river (last to act = maximum fold equity information)
       const barrelRate = hasMonster ? 0.85
-        : hasNothing ? Math.min(profile.bluffFreq * 0.45 * profile.aggression * riverBluffBoost * ipAggBoost, STRAT.river.maxBluffRate)
+        : hasNothing ? Math.min(riverBluffLean * STRAT.river.barrelBluff * riverBluffBoost * ipAggBoost * riverMultiMod, STRAT.river.maxBluffRate)
         : 0  // strong hands and weak made hands CHECK the river (polarization)
       if (rng() < barrelRate) {
         const betSize = maybeOverbet(pot, profile, bb, rng)
@@ -1677,7 +1687,8 @@ function decidePostflopCore(profile: BotProfile, ctx: DecisionContext, _rand: nu
         ? STRAT.river.proDonkMod
         : 1.0
       const riverStabRate = Math.min(
-        profile.bluffFreq * 0.35 * profile.aggression * riverBluffBoost * ipAggBoost * donkMod,
+        riverBluffLean * STRAT.river.stabBluff * riverBluffBoost * ipAggBoost * donkMod
+          * riverMultiMod,
         STRAT.river.maxBluffRate,
       )
       if (hasNothing && rng() < riverStabRate) {

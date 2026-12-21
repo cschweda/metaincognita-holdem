@@ -126,8 +126,8 @@ describe('river defense scales with bet size', () => {
   })
 })
 
-/** Heads-up river, bot is checked to in position as the non-raiser. */
-function riverBetRate(name: string, n = 4000) {
+/** Heads-up river, bot is checked to in position as the non-raiser: hands dealt and bets made, by class. */
+function riverBets(name: string, n = 4000) {
   const stat: Record<Cls, { n: number; bet: number }> = {
     'air': { n: 0, bet: 0 }, 'pair<top': { n: 0, bet: 0 }, 'top pair': { n: 0, bet: 0 }, 'two pair+': { n: 0, bet: 0 },
   }
@@ -146,7 +146,11 @@ function riverBetRate(name: string, n = 4000) {
     s.n++
     if (a.type === 'raise') s.bet++
   }
-  return Object.fromEntries(Object.entries(stat).map(([k, v]) => [k, v.bet / Math.max(v.n, 1)])) as Record<Cls, number>
+  return stat
+}
+
+function riverBetRate(name: string) {
+  return Object.fromEntries(Object.entries(riverBets(name)).map(([k, v]) => [k, v.bet / Math.max(v.n, 1)])) as Record<Cls, number>
 }
 
 describe('river bluffs fire at the persona rate', () => {
@@ -160,9 +164,42 @@ describe('river bluffs fire at the persona rate', () => {
     expect(riverBetRate('Tight Tony')['air']).toBeLessThan(riverBetRate('Dom Twan')['air'])
   })
 
-  it('bluffs stay a minority of river bets (value still dominates)', () => {
+  // The three lines a river bluff comes from, on random hands. Round 17: the
+  // bots bluffed 4 to 6% of their river bets, and folding every pair to them
+  // earned +10 bb/100. The range a bot really arrives with is measured by
+  // `fold-river-pair` and `call-river-pair` in yarn probe:leaks.
+  it('a third barrel with nothing is common, and rarer with more players in', () => {
+    const rate = (name: string, players: number) => {
+      const rng = mulberry32(11)
+      let bets = 0
+      for (let i = 0; i < 4000; i++) {
+        const a = decideBotAction(profileOf(name), {
+          street: 'river', toCall: 0, pot: 30 * BB, currentBet: 0, playerBet: 0,
+          chips: 85 * BB, bb: BB, numActivePlayers: players, position: 'BTN',
+          holeCards: [{ rank: 7, suit: 'hearts' }, { rank: 6, suit: 'hearts' }],
+          community: [
+            { rank: 13, suit: 'clubs' }, { rank: 9, suit: 'hearts' }, { rank: 2, suit: 'hearts' },
+            { rank: 4, suit: 'spades' }, { rank: 12, suit: 'diamonds' },
+          ],
+          streetHistory: { flop: 'bet', turn: 'bet' }, wasPreflopRaiser: true, preflopCallers: 1, rng,
+        })
+        if (a.type === 'raise') bets++
+      }
+      return bets / 4000
+    }
+    const sam = rate('Solid Sam', 2)
+    expect(sam).toBeGreaterThan(0.3)
+    expect(sam).toBeLessThanOrEqual(config.strategy.river.maxBluffRate + 0.02)
+    expect(rate('Solid Sam', 3)).toBeLessThan(sam * 0.7)
+    expect(rate('Tight Tony', 2)).toBeLessThan(rate('Dom Twan', 2))
+    // "Won't bluff rivers" and "rarely raises" are leaks the player is told about
+    expect(rate('Tight Tony', 2)).toBeLessThan(0.25)
+    expect(rate('Calling Carl', 2)).toBeLessThan(0.25)
+  })
+
+  it('checked to, a solid player still bets a strong hand more often than nothing', () => {
     const sam = riverBetRate('Solid Sam')
-    expect(sam['air']).toBeLessThan(sam['two pair+'] * 0.5)
+    expect(sam['air']).toBeLessThan(sam['two pair+'])
   })
 
   it('a missed draw on the river is air, not a made hand', () => {

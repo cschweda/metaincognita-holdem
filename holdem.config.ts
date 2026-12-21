@@ -299,14 +299,29 @@ export default {
       weakBase: 0.95,       // second pair and worse: share of MDF
       weakMin: 0.05,
       weakMax: 0.85,
-      maxBluffRate: 0.35,   // cap on any single river bluff frequency
+      // River bluffs (Round 17). A bet of half the pot to the full pot needs
+      // roughly 25-33% bluffs behind it, or a hero gains by folding every
+      // pair. The old rates (0.45 and 0.35, cap 0.35) gave 4-6%, and folding
+      // one pair earned +9 to +10 bb/100. Both are multiplied by
+      // (bluffFreq x aggression) ^ bluffLeanPower: about 0.34 for a nit,
+      // 0.47 for a pro, 0.7 for a maniac.
+      barrelBluff: 1.9,     // third barrel: bet the turn, still nothing on the river
+      stabBluff: 0.8,       // first bet with nothing after the turn was checked
+      bluffLeanPower: 0.4,
+      // Tight Tony ("won't bluff rivers") and Calling Carl ("rarely raises")
+      // keep their leak: below this bluffFreq x aggression, a quarter as often.
+      // Tilt can lift them over it.
+      timidBelow: 0.07,
+      timidBluffMod: 0.25,
+      multiwayBluffMod: 0.5,
+      maxBluffRate: 0.9,    // cap on any single river bluff frequency
       // Leading the river into the preflop aggressor from out of position is a
       // donk bet, and the flop/turn treat that line as deliberately rare: the
       // OOP air probe runs at 0.18 where the in-position probe runs at 0.40.
       // The river had no such discount, so a bot led it OOP exactly as often
       // as it bet in position. Personas carrying an explicit donkBetFreq lead
       // at their own rate; a pro (donkBetFreq 0) takes this discount.
-      proDonkMod: 0.45,     // 0.18 / 0.40 — the flop/turn OOP-to-IP probe ratio
+      proDonkMod: 0.55,     // near 0.18 / 0.40, the flop/turn OOP-to-IP probe ratio
     },
     // Turn defense (Round 8, Task 11b). River had already been re-anchored to
     // the true defense frequency the bet size implies (see `river` above and
