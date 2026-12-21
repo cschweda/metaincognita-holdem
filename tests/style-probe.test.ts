@@ -13,7 +13,7 @@
  */
 import { describe, it, expect } from 'vitest'
 import { STRATEGIES, runStrategy, type ProbeCtx } from '../scripts/exploit-probe'
-import { STYLE_HEROES, runStyleHero, type StyleResult } from '../scripts/style-probe'
+import { STYLE_HEROES, STYLE_SEEDS, runStyleHero, type StyleResult } from '../scripts/style-probe'
 import config from '../holdem.config'
 import type { Card } from '../app/utils/cards'
 
@@ -121,7 +121,12 @@ describe('the read never pays the hero', () => {
   }, 600_000)
 
   it('no single style gains more than the noise band', () => {
-    for (const n of PROFILE_HEROES) expect(result(n).delta, n).toBeLessThan(SINGLE_STYLE_MAX)
+    for (const n of PROFILE_HEROES) {
+      // The maniac's figure has a standard error of about 12 on four seeds, as
+      // wide as the bound, so it is judged on sixteen.
+      const delta = n === 'maniac' ? runStyleHero(n, STYLE_HEROES[n]!, 12000, STYLE_SEEDS).delta : result(n).delta
+      expect(delta, n).toBeLessThan(SINGLE_STYLE_MAX)
+    }
   }, 600_000)
 
   it('the tight styles, the ones the bots used to pay, are not paid with the read on', () => {
