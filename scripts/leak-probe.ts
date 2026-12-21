@@ -108,7 +108,7 @@ export const CELLS: LeakCell[] = [
   cell('bet-1bb', 8, 100), cell('bet-1bb-river', 8, 100), cell('bet-1bb', 6, 100),
   // River shove in position, and limping
   cell('river-shove-ip', 8, 100), cell('limp-all', 8, 100),
-  // River bets at 40bb (Round 16, open), then folding and calling with one
+  // River bets at 40bb (Round 18), then folding and calling with one
   // pair against the bots' river bets (Round 17: both should earn little)
   cell('river-75', 8, 40), cell('river-75', 6, 40),
   cell('fold-river-pair', 2, 100), cell('fold-river-pair', 3, 100), cell('fold-river-pair', 6, 100), cell('fold-river-pair', 8, 100),
