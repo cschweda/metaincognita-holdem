@@ -1998,8 +1998,14 @@ function decidePostflopCore(profile: BotProfile, ctx: DecisionContext, _rand: nu
   // Weak made hands — call small bets on flop, tighten by street.
   if (hasWeakMade) {
     if (ctx.street === 'river') {
+      // The better the pair, the more it calls. One flat rate folded second
+      // pair as often as ace-high, and the range as a whole 5 to 9 points
+      // more than the bet's size allows (Round 18).
+      const classPos = Math.max(0, Math.min(
+        (strength - STRAT.postflop.weakMadeStrength) / (STRAT.postflop.strongStrength - STRAT.postflop.weakMadeStrength), 1))
+      const share = STRAT.river.weakBase + STRAT.river.weakSlope * (classPos - 0.5)
       const continueProb = Math.max(STRAT.river.weakMin, Math.min(
-        riverMdf * STRAT.river.weakBase * passiveBoost * sizingExploit, STRAT.river.weakMax))
+        riverMdf * share * passiveBoost * sizingExploit, STRAT.river.weakMax))
       return rng() < continueProb ? { type: 'call' } : { type: 'fold' }
     }
     // Turn: same true-defense anchoring as the river rule just above, with
