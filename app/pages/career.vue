@@ -15,6 +15,9 @@ const tiers = computed(() =>
   })),
 )
 
+// The first stake whose bots make some of the coach's plays (config career.studied)
+const firstStudied = config.stakes.find(s => (config.career.studied[s.level] ?? 0) > 0)?.name ?? 'the top'
+
 const movementNotice = computed(() => {
   switch (career.lastMovement) {
     case 'up': return { text: `Moved up to ${career.tierStake.name}!`, tone: 'text-green-400' }
@@ -79,6 +82,7 @@ const fmt = (n: number) => n % 1 === 0 ? `$${n}` : `$${n.toFixed(2)}`
       <!-- Ladder -->
       <div class="rounded-xl border border-gray-800 bg-gray-900 p-5 space-y-2">
         <h2 class="text-sm font-semibold text-gray-400 uppercase tracking-wide">The Ladder</h2>
+        <p class="text-xs text-gray-400">From {{ firstStudied }} up, opponents play more of their hands the way the coach would.</p>
         <div
           v-for="t in [...tiers].reverse()"
           :key="t.level"

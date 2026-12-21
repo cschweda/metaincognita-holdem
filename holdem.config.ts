@@ -485,6 +485,10 @@ export default {
       5: ['Dom Twan', 'Aatrik Pantonius', 'Serik Eidel', 'Krynn Benney', 'Sanessa Velbst'],
       6: ['Ihil Pvey', 'Rhip Ceese', 'Serik Eidel', 'Aatrik Pantonius', 'Dom Twan'],
     } as Record<number, string[]>,
+    // Share of a bot's decisions made as the coach would make them, by tier
+    // (utils/studiedPlay.ts). Without it every stake above Micro played the
+    // same: the coach made +30 to +35 bb/100 at all of them.
+    studied: { 1: 0, 2: 0, 3: 0.08, 4: 0.15, 5: 0.22, 6: 0.30 } as Record<number, number>,
   },
 
   // ─── Nemesis (cross-session opponent modeling) ───────────────
