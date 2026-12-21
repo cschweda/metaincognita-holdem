@@ -65,6 +65,11 @@ export const LINES: Record<string, Fn> = {
     && ['air', 'weak-pair', 'top-pair'].includes(handStrength(c.holeCards, c.community))
     ? { type: 'fold' }
     : c.base!),
+  /** The opposite: call those bets with any pair the baseline would have folded. It earns if the bots bluff too much. */
+  'call-river-pair': c => (c.street === 'river' && c.toCall >= 0.3 * c.pot && c.base!.type === 'fold'
+    && handStrength(c.holeCards, c.community) !== 'air'
+    ? { type: 'call' }
+    : c.base!),
   /** Limp in with every hand the baseline would have raised first in. */
   'limp-all': c => (c.street === 'preflop' && c.raiseLevel === 0 && c.toCall > 0 && c.base!.type === 'raise' ? { type: 'call' } : c.base!),
 }
@@ -103,9 +108,11 @@ export const CELLS: LeakCell[] = [
   cell('bet-1bb', 8, 100), cell('bet-1bb-river', 8, 100), cell('bet-1bb', 6, 100),
   // River shove in position, and limping
   cell('river-shove-ip', 8, 100), cell('limp-all', 8, 100),
-  // Round 16, open: river bets at 40bb, and folding one pair to the bots' river bets
+  // River bets at 40bb (Round 16, open), then folding and calling with one
+  // pair against the bots' river bets (Round 17: both should earn little)
   cell('river-75', 8, 40), cell('river-75', 6, 40),
   cell('fold-river-pair', 2, 100), cell('fold-river-pair', 3, 100), cell('fold-river-pair', 6, 100), cell('fold-river-pair', 8, 100),
+  cell('call-river-pair', 2, 100), cell('call-river-pair', 3, 100), cell('call-river-pair', 6, 100), cell('call-river-pair', 8, 100),
 ]
 
 export interface LeakResult { cell: LeakCell; line: number; base: number; delta: number; se: number; seeds: number }
