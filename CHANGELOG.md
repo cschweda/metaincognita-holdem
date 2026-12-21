@@ -37,6 +37,14 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 - **Nuxt 4.5 → 4.7, Node 22.22.2 → 22.23.4** (`package.json`, `yarn.lock`, `.nvmrc`). Nuxt 4.7 no longer depends on `@nuxt/devtools`, which removes `simple-git` and the last two critical `yarn audit` advisories (236 advisories → 125, none critical). `vitest.config.ts` uses `import.meta.dirname`.
 
 ### Security
+- **Round 16: red/blue on the maths, the river, and the tables no gate plays** (README Audit Log; `tests/round16-audit.test.ts`, six new cells in `scripts/leak-probe.ts`). Thirteen findings: five fixed or corrected, eight open.
+  - **Open: the bots' river bets are too honest.** Folding one pair or less to them earns a solid hero +9.3 to +9.9 bb/100 from heads-up to eight-handed (32 seeds each).
+  - **Open: with 40bb stacks the bots fold too often to river bets** (+8.0 to +9.3 bb/100 eight-handed), and 30bb bots to a covering flop shove (+6.5 ± 1.5). The river gate plays at 100bb only.
+  - **Open: the career ladder stops getting harder above the second stake**; the all-in price shortcut flatters suited connectors; the phone table is cramped; Fold is live when checking is free.
+  - **Four moderate `semver` advisories** in the build and test toolchain fixed (6.3.2 and 7.8.6): `yarn audit` reports 0 across 837 packages.
+  - **The README claimed `includeSubDomains; preload` on the HSTS header**; the live site sends `max-age=31536000` alone. Corrected.
+  - The exploit, composite and leak tables in the README were re-measured on current code. Every exploit line still loses on every seed.
+  - Checked and sound: the evaluator, chip conservation over 40,000 random hands, about 149,000 bot decisions, malformed saved data and hostile pasted hand histories.
 - **Round 15: three reviewers on the engine, every bot and the coach** (README Audit Log; `tests/round15-leaks.test.ts`, `tests/leak-probe.test.ts`, `scripts/leak-probe.ts`, `yarn probe:leaks`). Twenty-four findings: nineteen fixed, four open, one accepted.
   - **Shoving any two cards beat the bots** by 50 to 190 bb/100 wherever the probes had never sat: with the hero covering shorter bots, short-handed, and eight-handed at 30 big blinds. A bot now judges a bet by the part of it it can call, and prices a call of the hero's shove by how often the hero shoves (`openJamRate`, `reJamRate` in `app/utils/heroStyle.ts`; `app/utils/rangeEquity.ts`). Those lines now lose 16 to 1,039 bb/100.
   - **A one big blind bet folded out every unpaired hand** (+19 bb/100), and the river checking range was capped at one pair (+30 for a shove into it). A price floor on folds, a checked monster 30% of the time out of position, and no bluff into a dry side pot. The composite river cells fell from +9 to +13 to between −4 and 0.
@@ -78,6 +86,8 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   - **Open:** `yarn audit` reports 229 advisories in build-time packages under `nuxt` and `@nuxt/ui`. None of them runs on the deployed static site.
 
 ### Fixed
+- **Equity counted a tie as half the pot however many players shared it** (`app/utils/handAnalysis.ts`). A royal flush on the board against seven opponents read 50%; it is 12.5%. Ace-three on Q-Q-Q-9-9 against three read 40%; it is 20%. The panel, the coach, the commentary and the hand replay all use the corrected figure. The coach's results do not change (−0.3 ± 0.8 bb/100, 24 seeds on identical cards).
+- **"Dom Twan loose and aggressive, so this bet..."** (`app/utils/coach.ts`): the coach's notes about an opponent are whole sentences now.
 - **The blind-stealer was paid by the style read** (+1.6 bb/100): it plays few hands, so it read tight. With the steal read it now loses 1.2 bb/100 more with the read on than off.
 - **A hero who won only a side pot was told "YOU LOSE"**, and a tied or separate side pot's winner was not marked. Anyone paid from any pot is now marked with their own amount; the banner reads YOU WON A POT when the hand still lost money overall.
 - **A timeout fold was not counted** in the hero's style.

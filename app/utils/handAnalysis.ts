@@ -651,8 +651,7 @@ function runoutStats(
   const boardNeeded = 5 - community.length
   const cardsNeeded = boardNeeded + 2 * numOpponents
   const categoryCounts = new Array(9).fill(0)
-  let wins = 0
-  let ties = 0
+  let shares = 0 // pots won, a tied pot counted as the hero's share of it
 
   // Zero-allocation loop: one reusable 7-card buffer feeds rank7 (a pure
   // reader). Slots 2-6 hold the board; slots 0-1 swap between hero and
@@ -676,7 +675,7 @@ function runoutStats(
     categoryCounts[handCategory7(seven)]++
 
     let heroBest = true
-    let tied = false
+    let sharing = 1 // players with the best hand, hero included
     for (let opp = 0; opp < numOpponents; opp++) {
       seven[0] = remaining[idx++]!
       seven[1] = remaining[idx++]!
@@ -685,13 +684,13 @@ function runoutStats(
         heroBest = false
         break
       }
-      if (oppRank === heroRank) tied = true
+      if (oppRank === heroRank) sharing++
     }
-    if (heroBest && !tied) wins++
-    else if (heroBest && tied) ties++
+    // A three-way chop pays a third, not a half
+    if (heroBest) shares += 1 / sharing
   }
 
-  return { equityPct: ((wins + ties * 0.5) / iterations) * 100, categoryCounts }
+  return { equityPct: (shares / iterations) * 100, categoryCounts }
 }
 
 // ─── Monte Carlo Equity Estimate ───────────────────────────────
