@@ -527,7 +527,7 @@ const playerAnalyses = computed<PlayerAnalysis[]>(() => {
           <div class="flex flex-wrap items-center gap-x-4 gap-y-2 mb-3 text-sm">
             <span class="text-gray-300">{{ allHands.length }} {{ allHands.length === 1 ? 'hand' : 'hands' }}</span>
             <span class="font-mono font-semibold" :class="sessionNet > 0 ? 'text-green-400' : sessionNet < 0 ? 'text-red-400' : 'text-gray-300'">{{ signedMoney(sessionNet) }}</span>
-            <span class="text-gray-400">${{ stake.sb }}/${{ stake.bb }}</span>
+            <span class="text-gray-400">{{ stakeLabel(stake.sb, stake.bb) }}</span>
           </div>
           <div class="flex flex-wrap gap-1.5 mb-4" role="group" aria-label="Filter hands">
             <button
@@ -712,7 +712,7 @@ Seat 1: Player1 ($200 in chips)
           <span class="text-xs px-2 py-0.5 rounded bg-blue-900/40 text-blue-400 uppercase font-bold tracking-wider">Replay</span>
           <span class="text-sm text-gray-400">Hand #{{ hand.handId }}</span>
           <span class="text-xs px-2 py-0.5 rounded bg-gray-800 text-gray-300 uppercase">{{ currentStreet }}</span>
-          <span class="text-xs text-gray-500">${{ hand.stakes.sb }}/${{ hand.stakes.bb }}</span>
+          <span class="text-xs text-gray-500">{{ stakeLabel(hand.stakes.sb, hand.stakes.bb) }}</span>
         </div>
         <!-- Hand selector -->
         <div v-if="parsedHands.length > 1" class="flex items-center gap-2">
@@ -730,12 +730,12 @@ Seat 1: Player1 ($200 in chips)
             :key="i"
             :card="card"
             :face-up="true"
-            size="md"
+            size="board"
           />
           <div
             v-for="i in (5 - visibleBoard.length)"
             :key="'empty-' + i"
-            class="w-20 h-[7rem] rounded-lg border border-dashed border-green-800/40"
+            class="w-[clamp(3rem,7.6cqw,5rem)] aspect-[5/7] rounded-lg border border-dashed border-green-800/40"
           />
         </template>
 

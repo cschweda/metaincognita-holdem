@@ -12,7 +12,7 @@
 import { describe, it, expect } from 'vitest'
 import { readFileSync } from 'node:fs'
 import { join } from 'node:path'
-import { hotkeyAction, resolveQueuedAction } from '../app/utils/heroInput'
+import { FOLD_CONFIRM_MIN_MS, foldPress, hotkeyAction, resolveQueuedAction } from '../app/utils/heroInput'
 import { freeRebuyAllowed } from '../app/utils/careerRules'
 
 const key = (k: string, mods: Partial<{ metaKey: boolean; ctrlKey: boolean; altKey: boolean }> = {}) =>
@@ -67,8 +67,10 @@ describe('queued pre-actions', () => {
     expect(resolveQueuedAction({ type: 'check', price: 0 }, 10)).toBeNull()
   })
 
-  it('a queued fold always fires', () => {
-    expect(resolveQueuedAction({ type: 'fold', price: 0 }, 0)).toBe('fold')
+  it('a queued fold folds to a bet and checks when checking is free', () => {
+    expect(resolveQueuedAction({ type: 'fold', price: 0 }, 0)).toBe('check')
+    expect(resolveQueuedAction({ type: 'fold', price: 6 }, 0)).toBe('check')
+    expect(resolveQueuedAction({ type: 'fold', price: 0 }, 6)).toBe('fold')
     expect(resolveQueuedAction({ type: 'fold', price: 6 }, 40)).toBe('fold')
   })
 
@@ -77,6 +79,26 @@ describe('queued pre-actions', () => {
     expect(watcher).toContain('resolveQueuedAction(')
     // the unconditional "call whatever it costs now" is gone
     expect(watcher).not.toMatch(/action === 'call' && gs\.toCall\.value > 0\)/)
+  })
+})
+
+describe('folding when checking is free', () => {
+  it('facing a bet, one press folds', () => {
+    expect(foldPress(6, null, 1000)).toBe('fold')
+  })
+
+  it('with nothing to call, the first press asks and a second one folds', () => {
+    expect(foldPress(0, null, 1000)).toBe('ask')
+    expect(foldPress(0, 1000, 1000 + FOLD_CONFIRM_MIN_MS)).toBe('fold')
+  })
+
+  it('a double click is not a second press', () => {
+    expect(foldPress(0, 1000, 1000 + FOLD_CONFIRM_MIN_MS - 1)).toBe('ignore')
+  })
+
+  it('the button and the F key both go through it', () => {
+    expect(indexVue).toContain('@fold="pressFold"')
+    expect(indexVue).toContain("if (action === 'fold') { if (!e.repeat) pressFold() }")
   })
 })
 

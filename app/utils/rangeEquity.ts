@@ -1,14 +1,16 @@
 /**
- * Rough heads-up equity of a hand against a range, by rank alone.
+ * Heads-up equity of a hand against a range, before the flop.
  *
- * Both the coach (should the hero call this shove?) and the bots (should a
- * bot call the hero's?) need the same answer: is a call for all the chips
- * worth its price against the hands that shove this much? Neither can run a
- * simulation per decision, and neither needs to: a hand's percentile among
- * all starting hands (ranges.ts handPercentile) and the width of the other
- * player's range place the equity within a few points, which is as well as
- * the range itself is known.
+ * Is a call for all the chips worth its price against the hands that shove
+ * this much? The coach asks it about one hand, and reads the answer from a
+ * table of every starting hand (handEquityVsRange). The bots ask for the
+ * whole share of hands that may call (rangeBeating), and place it by rank
+ * alone: a curve that is right on average, and 10 to 15 points too kind to
+ * a hand like jack-ten suited, which is why the coach no longer uses it.
  */
+import { EQUITY_ROWS, EQUITY_WIDTHS } from './equityTable'
+import { handIndexAt } from './ranges'
+
 
 /** Linear interpolation through points sorted by x; flat beyond both ends. */
 export function lerpPoints(pts: readonly (readonly [number, number])[], x: number): number {
@@ -33,6 +35,25 @@ export const SHOVE_RANGE = [[1.5, 1], [3, 0.6], [6, 0.4], [9, 0.3], [12, 0.2], [
  * (aces are better than 75%, but nobody folds them).
  */
 const EQUITY_BY_RANK = [[0, 75], [0.25, 60], [0.5, 52], [1, 42], [2, 36], [4, 32]] as const
+
+/** Percent equity points for one hand, by the width of the range it faces. */
+const rowPoints = new Map<number, [number, number][]>()
+
+/**
+ * All-in equity (0 to 100) of the starting hand at percentile `p` (ranges.ts
+ * handPercentile) against the best `width` share of hands. Exact for the
+ * widths in the table to about a point, and in between on a straight line.
+ */
+export function handEquityVsRange(p: number, width: number): number {
+  const i = handIndexAt(p)
+  let pts = rowPoints.get(i)
+  if (!pts) {
+    const row = EQUITY_ROWS[i]!
+    pts = EQUITY_WIDTHS.map((w, k) => [w, parseInt(row.slice(2 * k, 2 * k + 2), 10)])
+    rowPoints.set(i, pts)
+  }
+  return lerpPoints(pts, width)
+}
 
 /**
  * Equity (0 to 100) of a hand at percentile `p` against a range of the best

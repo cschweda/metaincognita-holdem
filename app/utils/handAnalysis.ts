@@ -541,7 +541,13 @@ export function detectDraws(holeCards: Card[], community: Card[], opts: DrawOpti
     }
     if (missing.size > 0) {
       const outCards = [...missing].flatMap(r => unseen(r))
-      const type = outCards.length >= 8 ? 'Open-ended straight draw' : 'Gutshot straight draw'
+      // Two ranks five apart fill either end of the same four cards; any
+      // other two are a gap each (7-8 with 5-9-J: a six or a ten)
+      const lows = [...missing].map(r => (r === 14 && have.has(5) ? 1 : r))
+      const openEnded = lows.some(r => lows.includes(r + 5))
+      const type = outCards.length >= 8 || openEnded
+        ? (openEnded ? 'Open-ended straight draw' : 'Double gutshot straight draw')
+        : 'Gutshot straight draw'
       push(type, outCards, [...have].sort((a, b) => a - b))
     }
   }
@@ -729,9 +735,15 @@ export function describeHand(holeCards: [Card, Card], community: Card[]): string
     if (holeRanks.includes(pairRank)) {
       // A pocket pair above every board card is an overpair, not top pair
       if (holeRanks[0] === holeRanks[1] && pairRank > boardMax) return `Overpair, pocket ${RANK_DISPLAY[pairRank]}s`
-      if (pairRank === boardMax || pairRank > boardMax) return `Top Pair, ${RANK_DISPLAY[result.score[2]]}-kicker`
-      if (pairRank > Math.min(...boardRanks)) return `Middle Pair of ${RANK_DISPLAY[pairRank]}s`
-      return `Bottom Pair of ${RANK_DISPLAY[pairRank]}s`
+      // A pocket pair with a higher card on the board has not paired the board
+      if (holeRanks[0] === holeRanks[1]) return `Pocket ${RANK_DISPLAY[pairRank]}s, under the board's ${RANK_DISPLAY[boardMax]}`
+      // The kicker is the hero's own other card, not the best card on the board
+      const kicker = holeRanks[0] === pairRank ? holeRanks[1]! : holeRanks[0]!
+      if (pairRank === boardMax) return `Top Pair, ${RANK_DISPLAY[kicker]}-kicker`
+      const boardOrder = [...new Set(boardRanks)].sort((a, b) => b - a)
+      const place = boardOrder.indexOf(pairRank)
+      if (place === boardOrder.length - 1) return `Bottom Pair of ${RANK_DISPLAY[pairRank]}s`
+      return `${place === 1 ? 'Middle' : place === 2 ? 'Third' : 'Fourth'} Pair of ${RANK_DISPLAY[pairRank]}s`
     }
     return result.name
   }
@@ -1285,7 +1297,9 @@ export function analyzeHand(
  *
  *   air        nothing, or nothing beyond what the board gives everybody
  *   weak-pair  one pair below top pair (middle, bottom, a pocket pair under the board)
- *   top-pair   top pair or an overpair
+ *   top-pair   top pair or an overpair. A pair on the board belongs to everybody, so the
+ *              card to beat is the highest one the board has not paired: queens on
+ *              K-K-9-9-2 lose only to a king, a nine or aces
  *   two-pair   two pair using both hole cards or a hole pair plus a board card pair of the hero's own
  *   strong     three of a kind or better, made with at least one hole card
  */
@@ -1297,7 +1311,7 @@ export function handStrength(holeCards: [Card, Card], community: Card[]): HandSt
   if (!full) return 'air'
   const boardCount = new Map<number, number>()
   for (const c of community) boardCount.set(c.rank, (boardCount.get(c.rank) ?? 0) + 1)
-  const boardMax = Math.max(...community.map(c => c.rank))
+  const cardToBeat = Math.max(0, ...[...boardCount.entries()].filter(([, n]) => n === 1).map(([r]) => r))
   const boardPairs = [...boardCount.values()].filter(n => n >= 2).length
   const boardTrips = [...boardCount.values()].some(n => n >= 3)
   const [h1, h2] = [holeCards[0].rank, holeCards[1].rank]
@@ -1306,7 +1320,7 @@ export function handStrength(holeCards: [Card, Card], community: Card[]): HandSt
   const holePairRank = pocket ? h1 : Math.max(boardCount.has(h1) ? h1 : 0, boardCount.has(h2) ? h2 : 0)
   const onePair = (): HandStrength => {
     if (holePairRank === 0) return 'air'
-    return holePairRank >= boardMax ? 'top-pair' : 'weak-pair'
+    return holePairRank >= cardToBeat ? 'top-pair' : 'weak-pair'
   }
 
   if (full.rank >= 4) {
@@ -1315,11 +1329,14 @@ export function handStrength(holeCards: [Card, Card], community: Card[]): HandSt
       const board = bestHand([], community)
       if (board && board.rank === full.rank && compareScores(board.score, full.score) === 0) return 'air'
     }
+    // A pair under three of a kind on the board: a full house in name, one pair in fact
+    if (full.rank === 6 && boardTrips && boardCount.get(full.score[1]!)! >= 3) return onePair()
     return 'strong'
   }
   if (full.rank === 3) return boardTrips ? onePair() : 'strong'
   if (full.rank === 2) {
-    if (boardPairs >= 2) return 'air'
+    // Two pairs on the board: a third pair plays only if it beats one of them
+    if (boardPairs >= 2) return full.score.slice(1, 3).includes(holePairRank) ? onePair() : 'air'
     if (boardPairs === 1) return onePair()
     return 'two-pair'
   }

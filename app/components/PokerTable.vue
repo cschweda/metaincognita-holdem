@@ -6,11 +6,15 @@
  * plus an optional per-seat `bet` slot placed on the felt in front of each
  * seat and a dealer button in front of `dealerSeat`.
  *
+ * Below 640px (a phone held upright) the oval becomes a tall table with its
+ * own seat positions (getUprightSeat). Both sets of positions are in the page
+ * as CSS variables and the breakpoint picks one, so nothing is measured.
+ *
  * The root is a size container: cards and chips on the table can be sized in
  * `cqw`, so they follow the table's width rather than the viewport's.
  */
 import { computed } from 'vue'
-import { getSeatCoordinates } from '~/utils/seats'
+import { getSeatCoordinates, getUprightSeat } from '~/utils/seats'
 
 const props = withDefaults(defineProps<{
   playerCount: number
@@ -36,24 +40,35 @@ function inFront(x: number, y: number, rx: number, ry: number, aside: number) {
   return { x: px + (-dy / len) * aside, y: py + (dx / len) * aside }
 }
 
+/** Both positions of something on the table, as CSS variables for `at`. */
+type Point = { x: number; y: number }
+const places = (wide: Point, upright: Point) =>
+  ({ '--x': `${wide.x}%`, '--y': `${wide.y}%`, '--ux': `${upright.x}%`, '--uy': `${upright.y}%` })
+const at = 'left-[var(--x)] top-[var(--y)] max-sm:left-[var(--ux)] max-sm:top-[var(--uy)]'
+
 const seats = computed(() => {
   return Array.from({ length: props.playerCount }, (_, i) => {
     const coords = getSeatCoordinates(i, props.playerCount)
+    const upright = getUprightSeat(i, props.playerCount)
     return {
       index: i,
-      coords,
-      bet: inFront(coords.x, coords.y, 26, 19.5, 13),
-      button: inFront(coords.x, coords.y, 34, 28, -11),
+      seat: places(coords, upright.seat),
+      bet: places(inFront(coords.x, coords.y, 26, 19.5, 13), upright.bet),
+      button: places(inFront(coords.x, coords.y, 34, 28, -11), upright.button),
     }
   })
 })
 </script>
 
 <template>
-  <div class="@container relative w-full max-w-5xl aspect-[16/10] mx-auto">
+  <div
+    data-table
+    class="@container relative w-full max-w-5xl aspect-[16/10] mx-auto max-sm:aspect-auto max-sm:h-[clamp(var(--least),calc(100dvh-22.5rem),36rem)]"
+    :style="{ '--least': playerCount >= 7 ? '29rem' : '25rem' }"
+  >
     <!-- Outer rail (walnut) -->
     <div
-      class="absolute inset-0 rounded-[50%] shadow-2xl"
+      class="absolute inset-0 rounded-[50%] max-sm:rounded-[7rem] shadow-2xl"
       style="
         background: linear-gradient(135deg, #6b4423 0%, #5c3a1e 40%, #3d2713 100%);
         box-shadow:
@@ -65,9 +80,8 @@ const seats = computed(() => {
 
     <!-- Inner felt (always emerald green, immune to color mode) -->
     <div
-      class="absolute rounded-[50%]"
+      class="absolute inset-[5%] rounded-[50%] max-sm:inset-3 max-sm:rounded-[6.25rem]"
       style="
-        inset: 5%;
         background: radial-gradient(ellipse at center, #0d7a48 0%, #0a5c36 50%, #074a2b 100%);
         box-shadow:
           inset 0 4px 20px rgba(0, 0, 0, 0.4),
@@ -76,24 +90,24 @@ const seats = computed(() => {
     >
       <!-- Center glow -->
       <div
-        class="absolute inset-0 rounded-[50%] opacity-30"
+        class="absolute inset-0 rounded-[inherit] opacity-30"
         style="
           background: radial-gradient(ellipse at center, rgba(16, 185, 100, 0.3) 0%, transparent 60%);
         "
       />
 
       <!-- Betting line -->
-      <div class="absolute rounded-[50%] border border-emerald-300/10" style="inset: 11%;" />
+      <div class="absolute inset-[11%] rounded-[50%] border border-emerald-300/10 max-sm:hidden" />
 
       <!-- Community cards area -->
       <div class="absolute inset-0 flex items-center justify-center">
-        <div class="flex gap-1 sm:gap-2">
+        <div data-piece="board" class="flex gap-1 sm:gap-2">
           <slot name="community" />
         </div>
       </div>
 
       <!-- Pot display -->
-      <div class="absolute left-1/2 -translate-x-1/2 -translate-y-1/2 top-[32%]">
+      <div class="absolute left-1/2 -translate-x-1/2 -translate-y-1/2 top-[32%] max-sm:top-[38%]" data-piece="pot">
         <slot name="pot" />
       </div>
     </div>
@@ -103,8 +117,10 @@ const seats = computed(() => {
       <div
         v-for="seat in seats"
         :key="'bet-' + seat.index"
+        :data-piece="`bet ${seat.index}`"
         class="absolute -translate-x-1/2 -translate-y-1/2 z-[5] pointer-events-none"
-        :style="{ left: `${seat.bet.x}%`, top: `${seat.bet.y}%` }"
+        :class="at"
+        :style="seat.bet"
       >
         <slot name="bet" :seat-index="seat.index" />
       </div>
@@ -114,7 +130,9 @@ const seats = computed(() => {
     <div
       v-if="dealerSeat >= 0 && seats[dealerSeat]"
       class="absolute -translate-x-1/2 -translate-y-1/2 z-[5] transition-all duration-500 pointer-events-none"
-      :style="{ left: `${seats[dealerSeat]!.button.x}%`, top: `${seats[dealerSeat]!.button.y}%` }"
+      :class="at"
+      :style="seats[dealerSeat]!.button"
+      data-piece="button"
       title="Dealer button"
     >
       <div
@@ -125,19 +143,17 @@ const seats = computed(() => {
       </div>
     </div>
 
-    <!-- Player seats -->
+    <!-- Player seats. Seat 0 (the hero, bottom centre) is the tallest and sits
+         higher so its nameplate stays on the rail; clamp keeps the edge seats
+         on screen when the table is narrow. -->
     <div
       v-for="seat in seats"
       :key="seat.index"
-      class="absolute -translate-x-1/2 z-10"
-      :class="seat.index === 0 ? '-translate-y-[62%]' : '-translate-y-1/2'"
-      :style="{
-        /* Seat 0 (the hero, bottom centre) is the tallest seat and sits
-           higher so its nameplate stays on the rail. clamp keeps edge seats on-screen when the table is narrower than
-           ~2 seat-widths per side (phones); no-op at desktop widths */
-        left: `clamp(3.75rem, ${seat.coords.x}%, calc(100% - 3.75rem))`,
-        top: `${seat.coords.y}%`,
-      }"
+      :data-piece="`seat ${seat.index}`"
+      class="absolute -translate-x-1/2 z-10 top-[var(--y)] max-sm:top-[var(--uy)]
+             left-[clamp(3.75rem,var(--x),calc(100%-3.75rem))] max-sm:left-[clamp(2.75rem,var(--ux),calc(100%-2.75rem))]"
+      :class="seat.index === 0 ? '-translate-y-[62%] max-sm:-translate-y-1/2' : '-translate-y-1/2'"
+      :style="seat.seat"
     >
       <slot name="seat" :seat-index="seat.index" />
     </div>

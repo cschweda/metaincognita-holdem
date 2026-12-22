@@ -173,7 +173,10 @@ if (import.meta.dev) {
     // `&commentary=tv|hero|off` picks the commentary mode
     const c = q.get('commentary')
     if (c === 'tv' || c === 'hero' || c === 'off') commentaryChoice.value = c
-    handleStart()
+    // `&players=8` seats that many (2 to 8)
+    const n = parseInt(q.get('players') ?? '', 10)
+    if (n >= 2 && n <= 8) playerCount.value = n
+    nextTick(handleStart)
   })
 }
 </script>
@@ -235,7 +238,7 @@ if (import.meta.dev) {
             >
               <div class="text-center">
                 <div class="font-semibold">{{ stake.name }}</div>
-                <div class="text-xs opacity-70">${{ stake.sb }}/${{ stake.bb }}</div>
+                <div class="text-xs opacity-70">{{ stakeLabel(stake.sb, stake.bb) }}</div>
               </div>
             </UButton>
           </div>

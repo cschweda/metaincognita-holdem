@@ -4,7 +4,7 @@
 
 **[Live Demo](https://holdem.metaincognita.com/)**
 
-> **This is a free, open-source, single-player educational tool** -- no real money, no gambling, no multiplayer. The simulator itself is serious: nineteen logged audit rounds, real-time equity calculations, an observed-stats opponent HUD, and 27 bots with distinct playing styles. It just happens to also have funny commentary. Think of it as a poker training tool that doesn't take itself too seriously.
+> **This is a free, open-source, single-player educational tool** -- no real money, no gambling, no multiplayer. The simulator itself is serious: twenty logged audit rounds, real-time equity calculations, an observed-stats opponent HUD, and 27 bots with distinct playing styles. It just happens to also have funny commentary. Think of it as a poker training tool that doesn't take itself too seriously.
 
 | | |
 |---|---|
@@ -22,7 +22,7 @@ A browser-based No-Limit Texas Hold'em cash-game simulator with 27 heuristic bot
 - **One hand.** `dealNewHand` builds and Fisher-Yates-shuffles a deck with `Math.random`, deals two cards to each seat, burns and deals the whole board up front, and moves the button. `postBlindsAndStartBetting` posts the blinds, then `runBettingRound` walks the seats until nobody is left to act: a bot waits a random "thinking" delay and decides; the hero's turn stops the loop until you click or press a key. Every action goes through `applyEngineAction` in `app/utils/bettingEngine.ts`, which clamps raises to the legal minimum and to the stack. When a street starts, `startBettingRound` decides who has to act: nobody, if at most one player has chips left and owes nothing to an all-in. `advanceStreet` reveals the next street, or runs the board out when at most one player still has chips. At hand end the last player standing takes the pot; otherwise `calculateSidePots` and `awardPots` (`app/utils/sidePots.ts`) split it by each player's total investment over the five-card board, with every chip that went in (folded players' included) paid out. Bot tilt, your hero model and the hand record are updated, and you click **Deal Next Hand**. A bot that is out of chips is marked eliminated: from the next deal its seat gets no cards, no blind and no button, and position labels are laid out for the players still in.
 - **One bot decision.** `index.vue` takes the seat's configured stats, applies tilt (`applyTilt`), looks up the persona's consistency by the seat's preset, and builds a read on you (the session window, blended with the Nemesis book and scaled by that bot's familiarity when Nemesis is on), which it passes only while you are still in the hand. It passes those plus the bot's own two cards, the street-visible board, pot, bet to call, stack, seat label, whether the bot acts last among the players who can still act, whether the bet it faces is yours, and table context to `decideBotAction()` in `app/utils/botDecision.ts`. That function re-slices the board to the current street, rolls for a misplay, applies hero adaptation and table flow to a copy of the profile, runs the preflop or postflop branch logic, and applies a stack-commitment rule to the result. It returns `fold`, `check`, `call` or `raise` with a raise-to amount. See [Preflop Decision Flow](#preflop-decision-flow) and [Postflop Decision Flow](#postflop-decision-flow).
 - **What is saved.** Only `localStorage`: the current session and its hands (`holdem-session-stats`), the career (`holdem-career-v1`), the Nemesis book (`holdem-nemesis-v1`), three commentary slider values, four table preferences (coach mode, chip unit, auto-deal, collapsed panel cards), and the debug-log switch. See [Persistence](#persistence).
-- **How it is checked.** `yarn test` runs 80 Vitest files (1,818 tests). Four of them are regression gates on bot strength: the [exploit probe](#exploit-probe-adversarial-validation) plays nine degenerate scripted strategies against a pro lineup and fails if any wins 10 bb/100 or more, the [composite probe](#composite-probe-round-8) measures single deviations from a solid baseline, the [style probe](#style-probe) fails if the bots' read of your style can be turned against them, and the [leak probe](#leak-probe-round-15) plays the shove lines at the tables the others never sat at: short-handed, unequal stacks, the depths in between. GitHub Actions runs `yarn test` on every pull request and on pushes to `main`.
+- **How it is checked.** `yarn test` runs 81 Vitest files (1,855 tests). Four of them are regression gates on bot strength: the [exploit probe](#exploit-probe-adversarial-validation) plays nine degenerate scripted strategies against a pro lineup and fails if any wins 10 bb/100 or more, the [composite probe](#composite-probe-round-8) measures single deviations from a solid baseline, the [style probe](#style-probe) fails if the bots' read of your style can be turned against them, and the [leak probe](#leak-probe-round-15) plays the shove lines at the tables the others never sat at: short-handed, unequal stacks, the depths in between. GitHub Actions runs `yarn test` on every pull request and on pushes to `main`.
 - **Debug log.** Off by default. `holdemLog('on')` in the browser console makes that browser print each decision and each finished hand; the live per-decision lines show only your own hole cards, and bot cards appear in the block printed after the hand ends. See [Debug Hand Log](#debug-hand-log-browser-console).
 
 ### Bot AI
@@ -105,7 +105,7 @@ A browser-based No-Limit Texas Hold'em cash-game simulator with 27 heuristic bot
 
 ## Known Issues
 
-Everything the reviews and audits through Round 19 (December 2026) found is fixed and logged in the [Audit Log](#audit-log), with these exceptions logged there as open or accepted (Round 17, finding 1; Round 16, findings 3, 4, 8, 10 and 11; Round 15, findings 8, 17, 23 and 24): folding one pair to the bots' river bets still earns about 3 to 5 bb/100; 30bb bots fold too often to a flop shove from a hero who covers them (+6.5); the shortcut that prices all-in calls flatters suited connectors; the table is cramped on a phone; the big blind over-folds small raises in multiway pots; the coach classes a hand that plays only the board's pairs as air, and a few of its labels are loose; and practising a hand again on `/replay` seats the table from the session's defaults, not the hand's own. `yarn audit` reports no advisories. The rest are caveats on the PokerStars export:
+Everything the reviews and audits through Round 20 (December 2026) found is fixed and logged in the [Audit Log](#audit-log), with these exceptions logged there as open or accepted (Round 17, finding 1; Round 16, finding 4; Round 15, findings 8, 23 and 24): folding one pair to the bots' river bets still earns about 3 to 5 bb/100; the big blind folds most hands to a small raise with callers in front, which measures as mostly correct; and practising a hand again on `/replay` seats the table from the session's defaults, not the hand's own. `yarn audit` reports no advisories. The rest are caveats on the PokerStars export:
 
 - **It has not been loaded into a commercial tracker.** The export follows the PokerStars cash-game format and round-trips through this app's own importer; import into PokerTracker, Hold'em Manager or similar is untested.
 - **Some showdown wording is unconfirmed for lack of samples.** The showdown rules were derived from about 420 genuine PokerStars hold'em hand histories in open-source parser test suites and reproduce 785 of the 787 shown-hand descriptions there. Those samples do not settle the kicker qualifier on two same-named flushes or on four of a kind, or the wording of a straight flush and a royal flush; and the qualifier for the better of two three-of-a-kind hands is inferred.
@@ -130,7 +130,7 @@ Everything the reviews and audits through Round 19 (December 2026) found is fixe
 - [Getting Started](#getting-started)
 - [Project Structure](#project-structure)
 - [Configuration](#configuration)
-- [Test Suites](#test-suites) -- 1,818 tests across 80 files
+- [Test Suites](#test-suites) -- 1,855 tests across 81 files
 - [Poker Glossary](#poker-glossary)
 - [Security](#security) -- red/blue audit log
   - [Architecture & Threat Model](#architecture--threat-model) · [Audit Log](#audit-log) · [Security Headers](#security-headers) · [Accepted Risks](#accepted-risks)
@@ -150,7 +150,8 @@ Everything the reviews and audits through Round 19 (December 2026) found is fixe
 - Each seat is a nameplate with an avatar, the stack, and the position badge on its corner; your seat is marked YOU and your cards are dealt larger
 - Chips a player has put in this street sit on the felt in front of them with the amount, and a gold dealer button marks the button seat
 - Cards, chips and the button are sized against the table's own width (CSS container units), not the window's, so the table holds together when the side panels take their share of the row
-- **The table page fits the window.** In a window at least 1280 px wide and 688 px tall the page does not scroll: the commentary, the table and the side panel are three columns of the window's height. The table is drawn as large as the space left above the bet controls allows (16:10, limited by width or by height, whichever runs out first). In the side panel the coach, the numbers and the opponent card keep their size and the hand log takes what is left, scrolling inside its own card. In a window under 864 px tall some secondary lines give way (the opponent's summary sentence and shown hands, the plain Chen score, the coach's session count). If the cards still do not fit, the side panel scrolls by itself; the page does not. In a smaller window, and on a phone, the page stacks and scrolls as before
+- **The table page fits the window.** In a window at least 1280 px wide and 688 px tall the page does not scroll: the commentary, the table and the side panel are three columns of the window's height. The table is drawn as large as the space left above the bet controls allows (16:10, limited by width or by height, whichever runs out first). In the side panel the coach, the numbers and the opponent card keep their size and the hand log takes what is left, scrolling inside its own card. In a window under 864 px tall some secondary lines give way (the opponent's summary sentence and shown hands, the plain Chen score, the coach's session count). If the cards still do not fit, the side panel scrolls by itself; the page does not. In a smaller window the page stacks and scrolls as before
+- **On a phone held upright the table stands up too.** Below 640 px wide it becomes a tall rounded rectangle: you at the bottom, opponents up both sides and across the top, and a clear band in the middle for the board. The top bar shrinks to icons. On a 390 × 844 phone the table, the turn message and the Fold, Call and Raise buttons are on screen together; on a shorter phone the buttons are a short scroll away
 - **Session, Ranges and the full breakdown open as dialogs.** The top bar has Session (hands, results, bankroll, milestones, export, new session) and Ranges (opening and re-raising ranges for your position); the Numbers card has a "Full breakdown" link (equity, chance of each hand, pot odds, implied odds, expected value, stack-to-pot ratio, draws). While one is open the table keys do nothing and auto-deal waits. At a showdown the Numbers card gives its place to the Result card
 - **$ / BB switch** in the top bar: every chip amount on the table (stacks, bets, pot, bet controls, coach sizes) is shown in dollars or in big blinds. The hand log, commentary and exports stay in dollars
 - The app shell and table are dark; a color-mode toggle appears only on the bot gallery (`/bots`) and replay (`/replay`) pages
@@ -236,7 +237,8 @@ The "About this opponent" card (`app/utils/observedStats.ts`, `app/utils/opponen
 - Raise amounts are raise-to totals, clamped between the min-raise and all-in. All-in is your remaining stack plus the chips you already have in front of you this street (a big blind with 198 behind and 2 posted is all-in to 200)
 - When a short all-in raises over you after you have acted, the Raise button and sizing controls are hidden: you may only call the difference or fold
 - Prominent bankroll display with running P&L and +/- from starting stack
-- **Pre-action queuing**: "Pre-fold" and "Pre-check" / "Pre-call" buttons while bots are acting. A queued call is for the price shown when you queued it (the chip reads `CALL $X`): if a raise changes the price before your turn, the queue is dropped and you decide. A queued check is dropped as soon as there is something to call. A queued fold always goes through. Cancel anytime before your turn.
+- **Pre-action queuing**: "Check / fold" and "Pre-check" / "Pre-call" buttons while bots are acting. A queued call is for the price shown when you queued it (the chip reads `CALL $X`): if a raise changes the price before your turn, the queue is dropped and you decide. A queued check is dropped as soon as there is something to call. A queued "Check / fold" folds to a bet and checks when checking is free. Cancel anytime before your turn.
+- **Fold guard**: when checking is free, the first press of Fold (button or `F`) only asks, and a second press folds. A double click or a held key does not count as the second press. Facing a bet, Fold works at once
 - **Hotkeys on your turn**: `F` fold, `C` check or call, `R` raise to the amount on the raise button (applied as a call when a short all-in has closed your raise). At any time at the table: `A` switches auto-deal, `P` pauses or resumes, and `D` deals the next hand once one is over. Keys pressed with Cmd, Ctrl or Alt held are left to the browser, and no table key works while a dialog (a bot profile, the session, the ranges, the full breakdown) is open over the table. They are bound only while the game page is the active route.
 
 ### Bot Configurator
@@ -968,7 +970,7 @@ Three board-reading rules sit on top of that:
   - *Two pair against a big overbet*: a monster scoring under 0.70 (two pair) facing a bet of more than 1.5x the pot it was made into continues with probability `min(1, D × 2.5 + 0.15)` and otherwise folds. Heads-up that is 98% against a 2x-pot bet, 78% against 3x pot and 38% against 10x pot. Trips, sets and better (0.70 or more) never fold to size alone.
   - With SPR under 4 and a stack no bigger than 1.5x the pot (the pot including the bet), shove. Otherwise raise to 2.2--3.0x the bet at `(0.20 + aggression × 0.30 + check-raise boost) × position`. The check-raise boost is 0.25 × texture (dry ×1.4, wet ×0.6, paired ×1.3) when the bot checked earlier on this street. A monster that does not raise here can still raise through the strong-hand rules below, and otherwise calls.
 - **Strong** (top-pair class, not a monster):
-  - *Flop, bet over pot size*: continue with probability `D × (2.0 + 0.5 × class position) × passive boost × sizing-tell factor`, at least 10% and at most 100%. Heads-up, before the last two factors, that is 100% at a pot-size bet, 67--83% at 2x pot, 40--50% at 4x pot and 18--23% at 10x pot.
+  - *Flop, bet over pot size*: continue with probability `D × (2.0 + 0.5 × class position) × passive boost × sizing-tell factor`, at least 10% and at most 100%. Heads-up, before the last two factors, that is 100% at a pot-size bet, 67--83% at 2x pot, 40--50% at 4x pot and 18--23% at 10x pot. When the bet is for all the chips (the bettor's or the bot's) the bracket is `4.0 + 1.5 × class position`: 100% up to 3x pot, 80--100% at 4x pot and 36--50% at 10x pot. In between, the two are blended by the share of the bot's stack the call takes.
   - *Flop or turn, very large bets*: an older rule adds a fold with probability `size pressure × (1 − 0.65 × strength shield)` (×0.8 on the flop). Size pressure is `(ratio − 0.7) / 1.3`, where the ratio is the amount to call over the pot including the bet, so it starts at a bet of about 2.3x the pot and cannot exceed 0.23; the shield runs from 0 at strength 0.30 to 1 at 0.55.
   - *Turn*: continue with probability `D × (1.20 + 0.45 × class position) × passive boost × sizing-tell factor`, clamped to 30%--97%. Class position runs from 0 at strength 0.35 to 1 at 0.55.
   - *River*: the same formula, clamped to 25%--97%.
@@ -1132,7 +1134,7 @@ yarn probe:leaks 10000 - jam           # only the cells whose name contains "jam
 | Shove any river (hero 300bb, bots 30 and 50bb) | 8 players | +27.2 and +24.8 | +8.3 ± 3.0 and −3.0 ± 3.5 |
 | Limp every hand sound play raises | 8 players | +11.9 ± 11.2 | +9.0 ± 4.1 (32 seeds) |
 | Bet one big blind on the river only | 8 players | not measured | +9.0 ± 4.2 (32 seeds) |
-| Shove any flop sound play checks (hero 300bb, bots 30bb) | 8 players | not measured | **+6.5 ± 1.5** (32 seeds), open |
+| Shove any flop sound play checks (hero 300bb, bots 30bb) | 8 players | +6.5 ± 1.5 (Round 16 code) | **−4.7 ± 1.9** (32 fresh seeds, Round 20) |
 | Bet three quarters of the pot on any river sound play checks | 8 and 6 players, 40bb | +6.5 ± 0.9 (Round 17 code) | **+2.5 ± 1.0** (both tables, 96 seeds each, Round 18) |
 | Fold one pair or less to a river bet of about 40% of the pot or more | 2, 3, 6 and 8 players, 100bb | +11.5, +10.7, +9.3, +9.9 (Round 16 code) | **+5.2 ± 0.9, +4.8 ± 1.0, +4.7 ± 1.6, +3.1 ± 1.6** (96 seeds, Round 17), reduced |
 | Call those bets with any pair sound play folds | 2, 3, 6 and 8 players, 100bb | −3.9 to −4.6 (Round 16 code) | −1.3 ± 1.7, −0.4 ± 1.2, +0.5 ± 3.1, −8.7 ± 3.1 (24 seeds, Round 17) |
@@ -1263,7 +1265,7 @@ Bot behavior is checked at several levels:
 | Runtime for build/tests | Node 22 (`.nvmrc` pins 22.23.4; CI uses Node 22) |
 | Web deploy | Netlify (static SPA, `netlify.toml`) |
 | Analytics | Plausible (cookieless page views only) |
-| Testing | Vitest (1,818 tests across 80 files) |
+| Testing | Vitest (1,855 tests across 81 files) |
 | CI | GitHub Actions: `yarn test` on pull requests and pushes to `main` |
 
 ## Bot Simulation Script
@@ -1383,7 +1385,7 @@ yarn dev
 # The README screenshots are /, /?quickstart&demo=30&seed=11&stop=flop and
 # /?quickstart&demo=12&seed=9&commentary=tv&stop=turn at 1600x1000.
 
-# Run tests (80 files, 1,818 tests; includes the probe gates and the coach gate)
+# Run tests (81 files, 1,855 tests; includes the probe gates and the coach gate)
 yarn test
 
 # Type-check
@@ -1456,11 +1458,12 @@ metaincognita-holdem/
 │       ├── cards.ts               # Card types, suit symbols, pip layouts
 │       ├── studiedPlay.ts         # The coach's play for a bot, at the higher career stakes
 │       ├── careerRules.ts         # Pure career rules: buy-in, settle, promote/demote, bust, sanitize, no free re-buy
-│       ├── chipFormat.ts          # Chip amounts in dollars or big blinds; the formatter the table provides
+│       ├── chipFormat.ts          # Money and stakes as text; chip amounts in dollars or big blinds
 │       ├── chips.ts               # Chip denomination breakdowns by stake tier
 │       ├── coach.ts               # Coach: raise sizing, preflop situation, opponent adjustments, firmness, grading
 │       ├── commentaryQuips.ts     # Static TV-Broadcast quip pools
 │       ├── commentaryStrategic.ts # Context-aware strategic commentary generators, foreshadow gate
+│       ├── equityTable.ts         # Generated: each of the 169 hands against twelve range widths, all-in before the flop
 │       ├── devHandLog.ts          # Opt-in console hand log + holdemHands/holdemCopy/holdemLog helpers
 │       ├── downloadFile.ts        # Client-side file download via Blob URL
 │       ├── gameSimulation.ts      # Shared simulation helpers (deck, table-flow dynamics)
@@ -1478,7 +1481,7 @@ metaincognita-holdem/
 │       ├── ranges.ts              # Ranked 169 hands, combo-weighted percentile, range charts and their generated descriptions
 │       ├── rng.ts                 # Seedable RNG (mulberry32) for tests, simulators and probes
 │       ├── seatNames.ts           # One distinct, log-safe name per seat
-│       ├── seats.ts               # Position assignment (full table and with busted seats) + polar coordinate layout
+│       ├── seats.ts               # Position assignment (full table and with busted seats) + seat coordinates (oval, and upright for phones)
 │       ├── shuffle.ts             # Generic Fisher-Yates shuffle with injectable RNG
 │       ├── sidePots.ts            # Side pot construction (every chip invested is paid out) and pot awards
 │       ├── simulateBrowser.ts     # Browser-side bot-vs-bot simulation engine
@@ -1492,10 +1495,11 @@ metaincognita-holdem/
 │   ├── bench-mc.ts                # Monte Carlo benchmark harness
 │   ├── coach-probe.ts             # A hero who does what the coach says — measures the coach
 │   ├── composite-probe.ts         # Solid baseline + one deviation — isolates a single leak's EV
+│   ├── equity-table.ts           # Generates app/utils/equityTable.ts
 │   ├── exploit-probe.ts           # Adversarial hero strategies vs pros — reports EV in bb/100
 │   ├── simulate.ts                # Headless bot-vs-bot simulation with stats
 │   └── style-probe.ts             # Hero styles with the bots' style read off and on — measures the adaptation
-├── tests/                         # 80 Vitest files (1,818 tests) + vitest.setup.ts
+├── tests/                         # 81 Vitest files (1,855 tests) + vitest.setup.ts
 ├── holdem.config.ts               # Game parameters: stakes, personas, strategy constants, career, nemesis, tilt
 ├── nuxt.config.ts                 # Nuxt 4 config — head meta, Plausible snippet, icon client-bundle
 ├── netlify.toml                   # Static deploy config — SPA redirect + security headers
@@ -1520,7 +1524,7 @@ Game parameters live in `holdem.config.ts` (project root). Blocks the code reads
   - **`strategy.posShiftVsReraise`** (0.5): the share of the position shift that applies when facing a 3-bet or more. At 1.0 the button called large 3-bets too light; at 0 its defence of a standard 9bb 3-bet fell under the floor in `tests/reraise-size.test.ts`
   - **`strategy.preflop.jamPremiumFloor`** (0.0095): the jam-continue range is never narrower than this share of hands, which is AA and KK
   - **`strategy.creative`**: what `creativeFreq` does. `slowplayMult` 1.5 and `slowplayMinStrength` 0.70 (check trips or better on a non-wet flop or turn); `openWindow` 0.10 and `openMult` 2.0 (open a suited hand up to 10 points outside the range)
-  - **`strategy.overbet`**: `flopStrongBase` 2.0, `flopStrongShield` 0.5 and `flopStrongMin` 0.10 (top-pair class against a flop bet over pot size); `monsterFromFrac` 1.5, `monsterMdfMult` 2.5 and `monsterFloor` 0.15 (two pair against a bet over 1.5x pot); `neverFoldStrength` 0.70 (trips and better are exempt)
+  - **`strategy.overbet`**: `flopStrongBase` 2.0, `flopStrongShield` 0.5 and `flopStrongMin` 0.10 (top-pair class against a flop bet over pot size), `flopShoveBase` 4.0 and `flopShoveShield` 1.5 (the same when the bet is for all the chips); `monsterFromFrac` 1.5, `monsterMdfMult` 2.5 and `monsterFloor` 0.15 (two pair against a bet over 1.5x pot); `neverFoldStrength` 0.70 (trips and better are exempt)
   - **`strategy.heroRead`**: `minCbetsFaced` 6, `cbetBluffSlope` 1.0, `cbetBluffMin` 0.6, `cbetBluffMax` 1.5 (the fold-to-c-bet read)
 - **`career`**: starting bankroll, buy-in size, promotion/demotion thresholds, per-tier rosters, and `studied`, the share of decisions a bot makes as the coach would at each tier
 - **`nemesis`**: half-life, minimum sample, familiarity curve, blend weights
@@ -1537,7 +1541,7 @@ All data lives in the browser. There is no backend, no database, no serverless f
 
 ## Test Suites
 
-Run all tests: `yarn test` (1,818 tests in 80 files). `tests/composite-probe.test.ts` accounts for 19 of them; without it the suite is 1,799 tests in 79 files.
+Run all tests: `yarn test` (1,855 tests in 81 files). `tests/composite-probe.test.ts` accounts for 19 of them; without it the suite is 1,836 tests in 80 files.
 
 ### Phase 1 -- Seats (`phase1-seats.test.ts`)
 - Position labels correct for all table sizes: heads-up (2) through full ring (8)
@@ -1650,6 +1654,9 @@ A hero who follows the coach must win against the bots (more than +10 bb/100 ove
 ### Studied play (`studied-play.test.ts`)
 7 tests. Off means off (same decision, same random stream); no hidden card reaches a studied bot; legal plays in the table's chips at every stake; the shares never fall as the stakes rise; only a career table passes one; and a solid player does worse at Nosebleed with it than without.
 
+### Round 20 (`round20-accuracy.test.ts`)
+33 tests. The equity table agrees with known all-in figures and does not flatter jack-ten suited; a pair on the board is not credited to the hand, and a hole pair that still plays is; hand names (own kicker, third pair, double gutshot); top pair calls a flop shove, folds more with chips behind, with no cliff one chip short of all-in; the big blind's extra calls; no overlap at the upright table for 2 to 8 players; money and stake labels.
+
 ### Round 16 audit (`round16-audit.test.ts`)
 3 tests. A tied pot pays each player who shares it 1/k, on a royal flush on the board and on a full house on the board; the coach writes "is" before a description of an opponent and not before a verb.
 
@@ -1688,7 +1695,7 @@ Every file under `tests/` not described above, with its test count:
 | `dev-hand-log` | 8 | The console log prints nothing until switched on; the live per-decision line never prints a bot's hole cards; removed config leftovers stay removed |
 | `engine-chip-integrity` | 20 | Side pots conserve chips; an all-in is answered; a short all-in raise must be called but cannot be re-raised; short all-ins that add up to a full raise reopen the betting; busted seats leave the rotation; All-In commits the whole stack |
 | `exploit-probe` | 37 | Exploit probe gate: 9 strategies at 100/25/20bb, multi-seat cells, determinism |
-| `hero-input` | 19 | Hotkeys ignore modifier keys; a queued call holds its price; career mode has no free re-buy; pot-fraction raise sizes |
+| `hero-input` | 23 | Hotkeys ignore modifier keys; a queued call holds its price; Fold asks first when checking is free; career mode has no free re-buy; pot-fraction raise sizes |
 | `hero-model` | 11 | Nemesis book: decay, familiarity, blending, scouting-report text |
 | `hero-record` | 14 | Hero action-log parsing without name collisions; VPIP is a preflop call or raise |
 | `hub-exit` | 13 | The hub link exists on every route and behaves as specified |
@@ -1767,7 +1774,36 @@ There is no server-side code anywhere — no database, no serverless functions, 
 
 ### Audit Log
 
-#### Round 19 — The career ladder (December 2026) — current
+#### Round 20 — Phone table, coach accuracy, two bot leaks (December 2026) — current
+
+Scope: the open items from Rounds 15 and 16.
+
+| # | Severity | Finding | Status |
+|---|----------|---------|--------|
+| 1 | Medium | **On a phone the table was cramped** (Round 16, finding 10): the hero's cards covered the board and the board covered two names. | **Fixed** — below 640 px the table stands upright. No two seats, and no seat and the board, overlap at 2 to 8 players on a 360 px screen. On 390 × 844 the action buttons fit on the first screen; on shorter phones they need a short scroll. |
+| 2 | Medium | **Bots folded too often to a flop shove** (Round 16, finding 3). Shoving every flop sound play checks made +3.8 to +8.2 bb/100 over sound play at three 30bb tables. | **Fixed** — top pair calls a bet for all the chips at about twice the old rate at 4 to 5 times the pot, blended in by the share of the stack at risk. |
+| 3 | Low | **The coach's all-in arithmetic flattered suited connectors** (Round 16, finding 8). | **Fixed** — a generated table (`equityTable.ts`, 12,000 runouts per pair of hands) replaces the shortcut in the coach. Jack-ten suited against a top-20% range reads about 40%, not 53%. |
+| 4 | Low | **The coach misjudged hands when the board was paired, and named some wrongly** (Round 15, finding 17). | **Fixed** — queens on K-K-9-9-2 are a pair worth calling with. The kicker named is the hero's own; third pair, an underpair and a double gutshot are called that. |
+| 5 | Low | **The big blind over-folds small raises multiway** (Round 15, finding 8). | **Mostly not a leak.** Calling with the hands it folds, per hand: with one caller, +0.34bb in the top 30% and −0.13 to −0.75bb below that; with two or more callers, −0.13 to −0.96bb. It now calls the top 30% against one caller and nothing else changed. |
+| 6 | Low | **Money was written unevenly** ("$0.25/$0.5", no thousands separators) and the career ladder wrapped on a phone. | **Fixed** on the career, setup, table, replay, review and analysis pages. |
+
+| Shove any flop sound play checks | Before | Now | Shove only top pair or better, now |
+|---|---|---|---|
+| 8 players, bots 30bb, hero 300bb | +3.8 ± 2.1 | **−4.7 ± 1.9** | +0.3 ± 1.4 |
+| 8 players, 30bb | +2.2 ± 1.7 | **−7.2 ± 2.1** | −4.9 ± 2.1 |
+| 6 players, 30bb | +4.6 ± 1.4 | **−8.4 ± 2.2** | −2.3 ± 2.0 |
+| 6 players, bots 30bb, hero 100bb | +8.2 ± 1.5 | **−8.7 ± 1.8** | −3.4 ± 1.6 |
+
+bb/100 over sound play, 32 seeds × 10,000 hands; "before" and "now" are different seeds.
+
+The coach, old against new on the same seeds (27 × 20,000 hands): −0.4 ± 2.1 at 6 players and −1.8 ± 2.0 at 8 with 100bb, which is no measurable change; +0.9 ± 0.7 at 30bb, +0.2 ± 0.6 at 18bb, +1.6 ± 0.3 at 10bb.
+
+Checked: every exploit line still loses at 100bb and 25bb, and the career still gets harder: a solid hero goes from +15.4 ± 3.9 at Micro to −9.9 ± 2.8 at Nosebleed, the coach from +36.0 ± 6.2 to +11.5 ± 6.6.
+
+New suite: `round20-accuracy` (33). Suite: 80 → 81 files, 1,822 → 1,855 tests.
+
+<details>
+<summary><strong>Round 19 — The career ladder (December 2026)</strong></summary>
 
 Scope: Round 16's ninth finding, that the career stops getting harder after the second stake.
 
@@ -1789,6 +1825,8 @@ Checked: with the share at zero every decision and every random draw is the same
 Follow-up (December 2026): promotion now takes 5 buy-ins of the next stake instead of 10. In a simple bankroll simulation using the win rates above (3,000 careers, up to 30,000 hands each), a hero who follows the coach reaches Nosebleed in a median of about 13,000 hands instead of 24,000, and goes broke about as often (17% against 16%). A solid hero gets there in 42% of careers instead of 3%, and goes broke in 38% instead of 30%.
 
 New suite: `studied-play` (7). Suite: 79 → 80 files, 1,811 → 1,818 tests.
+
+</details>
 
 <details>
 <summary><strong>Round 18 — River defence (December 2026)</strong></summary>
@@ -1837,7 +1875,7 @@ Scope: an assessment of the whole app (the maths, the table, the bots, whether i
 |---|----------|---------|--------|
 | 1 | High | **The bots' river bets are too honest.** A solid hero who also folds one pair or less to any river bet of about 40% of the pot or more earns +9.9 ± 0.9 bb/100 heads-up, +9.3 ± 0.9 three-handed, +9.3 ± 2.1 six-handed and +9.9 ± 3.4 eight-handed. They bluff too rarely there for a call with one pair to pay. Round 15 logged this at +5.4 ± 2.6 as a low-severity readable size; it is the clearest leak left in the game. | **Reduced** by more than half in Round 17. Cells `fold-river-pair` in `yarn probe:leaks`. |
 | 2 | Medium | **With 40bb stacks they fold too often on the river.** Betting any river that sound play checks earns +8.0 ± 2.3 (a third of the pot), +8.2 ± 2.3 (half), +9.3 ± 2.4 (three quarters) and +8.4 ± 2.7 (all-in) eight-handed; +6.8 ± 2.1 for three quarters six-handed. The composite gate plays its river cells at 100bb only, where the same bets are within about two standard errors of zero. | **Fixed** in Round 18. Cells `river-75` at 40bb in `yarn probe:leaks`. |
-| 3 | Medium | **A covering flop shove still pays a little**: +6.5 ± 1.5 with the hero on 300bb and the bots on 30bb. The cell existed in Round 15, but its result was not in the published table. | **Open**, and in the table now. |
+| 3 | Medium | **A covering flop shove still pays a little**: +6.5 ± 1.5 with the hero on 300bb and the bots on 30bb. The cell existed in Round 15, but its result was not in the published table. | **Fixed** in Round 20. |
 | 4 | Low | **Three more cells lean the hero's way**, all eight-handed: a one big blind bet on the river (+9.0 ± 4.2), limping every hand sound play raises (+9.0 ± 4.1), and a river shove by a hero with 300bb into 30bb bots (+8.3 ± 3.0, 16 seeds). Each is two to three standard errors from zero. | **Open** — to be watched, not yet shown. |
 
 **The maths and the coach**
@@ -1847,15 +1885,15 @@ Scope: an assessment of the whole app (the maths, the table, the bots, whether i
 | 5 | Medium | **A tie counted as half the pot however many players shared it.** A royal flush on the board against seven opponents read 50% (it is 12.5%); ace-three on Q-Q-Q-9-9 against three read 40% (it is 20%). Heads-up was right, and ordinary multiway hands were off by less than a point. | **Fixed** — a shared pot counts as 1/k. The coach's results do not move: −0.3 ± 0.8 bb/100 over 24 seeds on identical cards. |
 | 6 | Low | **"Dom Twan loose and aggressive, so this bet is trusted less"**: three of the seven opponent labels need an "is". | **Fixed.** |
 | 7 | Low | **The probe tables in this README were out of date.** The exploit table dated from Round 9 (`donk-33` read −81.6; it is −149.2), and Round 15's leak figures were taken before its last three changes. | **Fixed** — exploit, composite and leak tables re-measured. Every exploit line still loses on every seed, at both depths. |
-| 8 | Low | **The shortcut that prices all-in calls flatters suited connectors.** `equityVsRangeWidth` places a hand by rank alone. Over 105 hand-and-range pairs it is off by 6.1 points on average and 3.8 too high; jack-ten suited against a top-20% range is given 53% and has 39%. The coach's margin over the price is 3 points. | **Open.** |
+| 8 | Low | **The shortcut that prices all-in calls flatters suited connectors.** `equityVsRangeWidth` places a hand by rank alone. Over 105 hand-and-range pairs it is off by 6.1 points on average and 3.8 too high; jack-ten suited against a top-20% range is given 53% and has 39%. The coach's margin over the price is 3 points. | **Fixed** in Round 20 for the coach. The bots still use the shortcut. |
 
 **The table and the career**
 
 | # | Severity | Finding | Status |
 |---|----------|---------|--------|
 | 9 | Medium | **The career ladder stops getting harder after the second stake.** A solid hero makes +18.9 ± 4.2 bb/100 at Micro, then +4.8 ± 3.9, +3.0 ± 4.6, +4.0 ± 4.1, +7.8 ± 3.4 and +8.4 ± 6.7 going up. The bots at $25/$50 are no tougher than the bots at $0.50/$1 as far as 12 seeds can tell. | **Fixed** in Round 19. |
-| 10 | Low | **On a phone the table is cramped**: at 390 pixels wide the hero's cards cover the bottom of the board, and the board covers two opponents' names. | **Open** — needs a portrait table. |
-| 11 | Low | **Fold is offered, and the F key folds, when checking is free.** | **Open** — a one-line guard, but a choice about how the table should behave. |
+| 10 | Low | **On a phone the table is cramped**: at 390 pixels wide the hero's cards cover the bottom of the board, and the board covers two opponents' names. | **Fixed** in Round 20. |
+| 11 | Low | **Fold is offered, and the F key folds, when checking is free.** | **Fixed** in December 2026: the first press asks and a second folds; the queued fold is now "Check / fold". |
 
 **Security**
 
@@ -1890,7 +1928,7 @@ The headline is that the bots were beaten by shoving any two cards, and the gate
 | 5 | Medium | **The river checking range was capped at one pair**: every two pair or better bet, so a shove into a check won the pot. +12 and +14 for the reviewer; +30.6 ± 3.0 in the new probe. | **Fixed** — out of position a monster is checked 30% of the time, and a hand that checked defends 1.5 times as much. −5.5 ± 5.1 over 16 seeds. The composite river cells came down with it: `river-33` +9.1 → −3.2, `river-100` +12.7 → 0.0, `river-value-150` +9.2 → −3.9, `turn-river-33` +11.0 → −1.6. |
 | 6 | Medium | **Bluffs into a dry side pot.** With a player all-in and nothing to win from the others, a bot bluffed at the usual rate, folding out the hands that beat the all-in player. A 5bb hero among deep stacks made +36 eight-handed and +53 six-handed shoving every hand. | **Fixed** — the bots are told who is all-in and how much of the pot is still contested; with under a fifth of it live, a bet needs a pair. Those cells: −50 and −29. |
 | 7 | Low | **A slip (the personas' deliberate mistakes) could fold aces or kings before the flop** to a shove, in 3 to 9% of such spots. | **Fixed.** |
-| 8 | Low | **The big blind over-folds small raises multiway** (59 to 79% against a min-raise with two callers). No line the reviewer tried made money from it eight-handed. | **Open** — wrong play, not a measured leak. |
+| 8 | Low | **The big blind over-folds small raises multiway** (59 to 79% against a min-raise with two callers). No line the reviewer tried made money from it eight-handed. | **Mostly correct play**, measured in Round 20; the part that was a mistake is fixed there. |
 | 9 | Low | **The thin river value bet is always 30 to 42% of the pot and always top pair or an overpair**: a readable size. Folding one pair to river bets of half pot or more made +5.4 ± 2.6. Dom Twan, a top-tier career opponent, loses to a solid hero on both seed sets. | **Open.** |
 
 **The coach**
@@ -1904,7 +1942,7 @@ The headline is that the bots were beaten by shoving any two cards, and the gate
 | 14 | High | **One pair called any overbet**: king-three on K-9-4 called $194 into $12 as a "very strong hand (76% equity)". **A draw raised all-in on the turn** on two-card arithmetic, and raised bets bigger than the pot. | **Fixed** — past 1.5 times the pot it takes two pair or better; a draw on the turn, or against a big bet, is played by its price. |
 | 15 | Medium | **Strong hands folded to a few chips more** (queens folded $4 into $96); **top pair and overpairs were checked** ("check and see the next card" with aces on 9-8-7); **a min 3-bet was folded to** with nines and ace-queen; a 5bb open was read as a short stack's shove; a $200 shove was a fold with $200 and an all-in re-raise with $202; an ace-high on a paired board was "one pair, bet it for value" against a calling station. | **Fixed**, each with a test on the reviewer's own spot. |
 | 16 | Low | **Grading**: a shove where the coach bet $8 graded "close: right idea, big size". **Text**: "check to see a free card" on the river; "400 runouts" where 1,000 are run. | **Fixed.** |
-| 17 | Low | **Hands that play only the board's pairs are classed as air** (queens on K-K-9-9-2 fold to half pot). Labels: "Top Pair, 9-kicker" names a board card; "Middle Pair" for third pair; a double gutshot is "open-ended"; one line of the numbers panel is in dollars when the table is in big blinds. | **Open.** |
+| 17 | Low | **Hands that play only the board's pairs are classed as air** (queens on K-K-9-9-2 fold to half pot). Labels: "Top Pair, 9-kicker" names a board card; "Middle Pair" for third pair; a double gutshot is "open-ended"; one line of the numbers panel is in dollars when the table is in big blinds. | **Fixed** in Round 20. |
 
 **The engine and the pages**
 

@@ -13,7 +13,7 @@ useHead({ title: 'Bot Analysis Report' })
 const stakeLevel = ref(3)
 const stakeName = computed(() => {
   const s = config.stakes.find(st => st.level === stakeLevel.value)
-  return s ? `${s.name} $${s.sb}/$${s.bb}` : 'Medium $1/$2'
+  return s ? `${s.name} ${stakeLabel(s.sb, s.bb)}` : 'Medium $1/$2'
 })
 
 const running = ref(false)
@@ -120,7 +120,7 @@ const expandedHand = ref<string | null>(null)
           >
             {{ running ? 'Running Simulation...' : result6p ? 'Run New Simulation' : 'Run 3,000-Hand Simulation' }}
           </button>
-          <div class="flex items-center gap-2">
+          <div class="flex flex-wrap items-center gap-2">
             <span class="text-xs text-gray-500">Stakes:</span>
             <select
               v-model.number="stakeLevel"
@@ -128,7 +128,7 @@ const expandedHand = ref<string | null>(null)
               class="bg-gray-800 border border-gray-700 rounded-lg px-3 py-2 text-sm text-white focus:outline-none focus:border-green-500/50 cursor-pointer"
             >
               <option v-for="s in config.stakes" :key="s.level" :value="s.level">
-                {{ s.name }} — ${{ s.sb }}/${{ s.bb }}
+                {{ s.name }} — {{ stakeLabel(s.sb, s.bb) }}
               </option>
             </select>
             <UTooltip text="Stakes affect the dollar amounts in hand histories and pot sizes but do not change bot behavior — bots use relative values (pot odds, bet-to-pot ratios).">

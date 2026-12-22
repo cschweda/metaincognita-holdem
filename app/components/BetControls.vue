@@ -29,12 +29,14 @@ const props = withDefaults(defineProps<{
   bb: number
   enabled?: boolean
   street?: string // 'preflop' switches the presets to blind multiples
+  foldAsked?: boolean // Fold was pressed when checking is free: the button asks for a second press
   coachRaiseTo?: number | null // the coach's raise size, when it is advising a raise and may say so
 }>(), {
   enabled: true,
   heroBet: 0,
   raiseAllowed: true,
   street: '',
+  foldAsked: false,
   coachRaiseTo: null,
 })
 
@@ -139,7 +141,7 @@ const raiseVerb = computed(() => (isAllIn.value ? 'All-in' : canCheck.value && p
   >
     <!-- Sizing row -->
     <div class="flex flex-wrap items-center gap-x-2 gap-y-2">
-      <div class="mr-auto text-sm text-gray-400 whitespace-nowrap">
+      <div class="mr-auto text-sm max-sm:text-xs text-gray-400 whitespace-nowrap">
         <template v-if="!canCheck">
           To call <span class="font-semibold text-white tabular-nums">{{ fmt(callAmount) }}</span>
           <template v-if="potOddsPct !== null">
@@ -152,12 +154,14 @@ const raiseVerb = computed(() => (isAllIn.value ? 'All-in' : canCheck.value && p
       <template v-if="canRaise">
         <UTooltip v-for="preset in presets" :key="preset.label" :text="preset.hint">
           <button
-            class="h-9 min-w-11 rounded-lg border px-2.5 text-sm font-semibold transition-all active:scale-[0.97]"
+            class="h-9 min-w-11 rounded-lg border px-2.5 max-sm:min-w-9 max-sm:px-2 text-sm font-semibold transition-all active:scale-[0.97]"
             :class="[
               raiseAmount === preset.amount && !preset.tooLow
                 ? 'border-emerald-500/70 bg-emerald-700/40 text-white'
                 : 'border-gray-700/60 bg-gray-800/70 text-gray-200 hover:border-gray-500',
               preset.tooLow ? 'cursor-not-allowed opacity-40' : '',
+              // A phone's row has no room for both kinds of preset before the flop
+              street === 'preflop' && (preset.label === '½' || preset.label === '¾') ? 'max-sm:hidden' : '',
             ]"
             :disabled="preset.tooLow"
             @click="setRaise(preset.amount)"
@@ -191,7 +195,7 @@ const raiseVerb = computed(() => (isAllIn.value ? 'All-in' : canCheck.value && p
           </button>
         </UTooltip>
 
-        <div class="flex items-center gap-1.5">
+        <div class="flex items-center gap-1.5 max-sm:gap-1">
           <button
             class="h-9 w-9 rounded-lg border border-gray-700/60 bg-gray-800/70 text-lg leading-none text-gray-200 hover:border-gray-500 active:scale-[0.97]"
             aria-label="Smaller raise"
@@ -206,7 +210,7 @@ const raiseVerb = computed(() => (isAllIn.value ? 'All-in' : canCheck.value && p
             :max="allInTo"
             :step="bb"
             aria-label="Raise size"
-            class="h-2 w-24 sm:w-36 cursor-pointer appearance-none rounded-full bg-gray-700
+            class="h-2 w-14 sm:w-36 cursor-pointer appearance-none rounded-full bg-gray-700
                    [&::-webkit-slider-thumb]:h-4 [&::-webkit-slider-thumb]:w-4 [&::-webkit-slider-thumb]:appearance-none
                    [&::-webkit-slider-thumb]:cursor-pointer [&::-webkit-slider-thumb]:rounded-full
                    [&::-webkit-slider-thumb]:border-2 [&::-webkit-slider-thumb]:border-emerald-300 [&::-webkit-slider-thumb]:bg-emerald-500"
@@ -241,10 +245,11 @@ const raiseVerb = computed(() => (isAllIn.value ? 'All-in' : canCheck.value && p
       <button
         data-action="fold"
         class="flex h-14 sm:h-16 items-center justify-center gap-2 rounded-xl border border-red-500/40 bg-red-800/80 text-lg sm:text-xl font-bold text-red-50 shadow-lg shadow-black/30 transition-all hover:bg-red-700/90 active:scale-[0.98]"
-        title="Give up the hand"
+        :class="foldAsked ? 'ring-2 ring-amber-400' : ''"
+        :title="canCheck ? 'Give up the hand (checking is free, so this asks first)' : 'Give up the hand'"
         @click="emit('fold')"
       >
-        Fold <kbd class="hidden sm:inline rounded bg-black/30 px-1.5 py-0.5 text-[0.65rem] font-semibold text-red-200">F</kbd>
+        <span :class="foldAsked ? 'text-base leading-tight sm:text-xl' : ''">{{ foldAsked ? 'Fold anyway?' : 'Fold' }}</span> <kbd class="hidden sm:inline rounded bg-black/30 px-1.5 py-0.5 text-[0.65rem] font-semibold text-red-200">F</kbd>
       </button>
 
       <button
@@ -267,7 +272,7 @@ const raiseVerb = computed(() => (isAllIn.value ? 'All-in' : canCheck.value && p
       <button
         v-if="canRaise"
         data-action="raise"
-        class="flex h-14 sm:h-16 items-center justify-center gap-2 rounded-xl border text-lg sm:text-xl font-bold shadow-lg shadow-black/30 transition-all active:scale-[0.98]"
+        class="flex h-14 sm:h-16 items-center justify-center gap-2 rounded-xl border text-base sm:text-xl font-bold shadow-lg shadow-black/30 transition-all active:scale-[0.98]"
         :class="isAllIn
           ? 'border-amber-400/50 bg-amber-600/90 text-amber-50 hover:bg-amber-500'
           : 'border-emerald-400/40 bg-emerald-600/90 text-emerald-50 hover:bg-emerald-500'"

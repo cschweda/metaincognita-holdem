@@ -208,6 +208,12 @@ export default {
       bbDefenseBoost: 2.0,
       bbDefenseFullBB: 3,
       bbDefenseFadeBB: 6,
+      // Against a raise of up to bbDefenseFullBB with one caller, the big
+      // blind calls at least this share of hands (or 1.5x the persona's VPIP
+      // if less). Measured hand by hand (Round 20): calling the hands it
+      // folded made +0.34bb each in the top 30%, and lost 0.1 to 1.0bb each
+      // below that, or with two or more callers.
+      bbOneCallerDefend: 0.30,
       // Safety ceiling (review finding): the heads-up exclusion above is the
       // real fix, but this is a second, independent guard so no future
       // constant change can push the boosted flat-call frequency to or past
@@ -383,6 +389,14 @@ export default {
     overbet: {
       flopStrongBase: 2.0,       // top-pair class on the flop: 100% at a pot-size bet (mdf 0.5)…
       flopStrongShield: 0.5,     // …more for the top of the class
+      // The same against a bet for all the chips (blended in by the share of
+      // the stack the call takes). A range that defends a shove
+      // for 4 to 5 times the pot has little but this class to do it with, and
+      // there is no later bet to face: at the values above, shoving every flop
+      // sound play checks made +4 to +8 bb/100 against 30bb bots. Shoving only
+      // good hands still earns nothing (Round 20).
+      flopShoveBase: 4.0,
+      flopShoveShield: 1.5,
       flopStrongMin: 0.10,
       monsterFromFrac: 1.5,      // two pair starts mixing folds above 1.5x pot
       monsterMdfMult: 2.5,

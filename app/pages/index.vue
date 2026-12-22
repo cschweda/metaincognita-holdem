@@ -546,7 +546,7 @@ function onGameKeydown(e: KeyboardEvent) {
   const action = hotkeyAction(e)
   if (!action) return
   e.preventDefault()
-  if (action === 'fold') heroFold()
+  if (action === 'fold') { if (!e.repeat) pressFold() }
   else if (action === 'call') {
     if (gs.toCall.value > 0) heroCall()
     else heroCheck()
@@ -655,6 +655,19 @@ function noteHeroStyle(type: 'fold' | 'check' | 'call' | 'raise', raiseTo?: numb
 function heroInStealSeat(): boolean {
   return isStealSeat(positions.value[0], gs.playerStates.value.filter(p => !p.eliminated).length)
 }
+
+// Fold, from the button or the F key. When checking is free the first press
+// only asks; see foldPress in utils/heroInput.ts.
+const foldAskedAt = ref<number | null>(null)
+function pressFold() {
+  if (!gs.heroTurn.value) return
+  const now = Date.now()
+  const result = foldPress(gs.toCall.value, foldAskedAt.value, now)
+  if (result === 'ask') foldAskedAt.value = now
+  else if (result === 'fold') heroFold()
+}
+// The question belongs to one decision: the next one starts afresh
+watch(() => [gs.heroTurn.value, gs.street.value, gs.toCall.value], () => { foldAskedAt.value = null })
 
 function heroFold() {
   if (!gs.heroTurn.value) return
@@ -1198,7 +1211,7 @@ if (import.meta.dev) {
           icon="i-lucide-arrow-left"
           @click="careerMode ? endCareerSession('leave') : backToSetup()"
         >
-          {{ careerMode ? 'Leave table' : 'Setup' }}
+          <span class="max-sm:sr-only">{{ careerMode ? 'Leave table' : 'Setup' }}</span>
         </UButton>
         <UTooltip text="Hold the bots and the inactivity clock. Key: P">
           <UButton
@@ -1209,13 +1222,13 @@ if (import.meta.dev) {
             :aria-pressed="engine.paused.value"
             @click="setPaused(!engine.paused.value)"
           >
-            {{ engine.paused.value ? 'Resume' : 'Pause' }}
+            <span class="max-sm:sr-only">{{ engine.paused.value ? 'Resume' : 'Pause' }}</span>
           </UButton>
         </UTooltip>
 
         <div class="flex flex-wrap items-baseline gap-x-3 gap-y-1 pl-1 text-sm">
           <h1 class="font-semibold text-white">
-            {{ settings?.playerCount === 6 ? '6-Max ' : settings?.playerCount === 2 ? 'Heads-up ' : '' }}NL Hold'em ${{ stake?.sb }}/${{ stake?.bb }}
+            <span class="max-sm:sr-only">{{ settings?.playerCount === 6 ? '6-Max ' : settings?.playerCount === 2 ? 'Heads-up ' : '' }}NL Hold'em </span>{{ stakeLabel(sb, bb) }}
           </h1>
           <span class="text-gray-400 font-mono text-xs">Hand #{{ session.handsPlayed + (gs.dealt.value && gs.street.value !== 'showdown' ? 1 : 0) }}</span>
           <span class="text-xs px-2 py-0.5 rounded bg-gray-800 text-gray-300 uppercase tracking-wide">
@@ -1223,20 +1236,20 @@ if (import.meta.dev) {
           </span>
         </div>
 
-        <div class="ml-auto flex flex-wrap items-center gap-2">
+        <div class="ml-auto flex max-sm:contents flex-wrap items-center gap-2">
           <div
             v-if="gs.hero.value"
-            class="flex items-center gap-1.5 bg-gray-800/80 border border-gray-700/50 rounded-lg px-3 py-1"
+            class="flex items-center gap-1.5 bg-gray-800/80 border border-gray-700/50 rounded-lg px-3 py-1 max-sm:px-1.5"
           >
-            <span class="text-xs text-gray-400">Stack</span>
+            <span class="text-xs text-gray-400 max-sm:hidden">Stack</span>
             <span
-              class="text-base font-bold font-mono tabular-nums min-w-[3.5rem] text-right"
+              class="text-base font-bold font-mono tabular-nums min-w-[3.5rem] text-right max-sm:hidden"
               :class="gs.hero.value.chips >= startingStack ? 'text-green-400' : 'text-red-400'"
             >
               {{ formatPot(gs.hero.value.chips) }}
             </span>
             <span
-              class="text-xs font-mono tabular-nums min-w-[3rem]"
+              class="text-xs font-mono tabular-nums min-w-[3rem] max-sm:min-w-0"
               :class="gs.hero.value.chips !== startingStack
                 ? (gs.hero.value.chips >= startingStack ? 'text-green-500/60' : 'text-red-500/60')
                 : 'invisible'"
@@ -1282,23 +1295,23 @@ if (import.meta.dev) {
               <span class="relative inline-block h-3.5 w-6 rounded-full transition-colors" :class="autoDeal ? 'bg-emerald-500' : 'bg-gray-600'">
                 <span class="absolute top-0.5 h-2.5 w-2.5 rounded-full bg-white transition-all" :class="autoDeal ? 'left-3' : 'left-0.5'" />
               </span>
-              Auto-deal
+              <span>Auto<span class="max-sm:sr-only">-deal</span></span>
             </button>
           </UTooltip>
 
           <UTooltip text="This session: hands, results, bankroll, milestones, export">
             <UButton variant="outline" color="neutral" size="sm" icon="i-lucide-clipboard-list" @click="panelDialog = 'session'">
-              Session
+              <span class="max-sm:sr-only">Session</span>
             </UButton>
           </UTooltip>
           <UTooltip text="Standard opening and re-raising ranges for your position">
             <UButton variant="outline" color="neutral" size="sm" icon="i-lucide-grid-3x3" @click="panelDialog = 'ranges'">
-              Ranges
+              <span class="max-sm:sr-only">Ranges</span>
             </UButton>
           </UTooltip>
           <NuxtLink to="/stats">
             <UButton variant="outline" color="neutral" size="sm" icon="i-lucide-bar-chart-2">
-              Stats
+              <span class="max-sm:sr-only">Stats</span>
             </UButton>
           </NuxtLink>
         </div>
@@ -1329,7 +1342,7 @@ if (import.meta.dev) {
         </div>
         <!-- w-full: the parent is items-start, so without an explicit width this
              column shrink-wraps below xl and the table collapses to ~315px. -->
-        <div class="w-full flex-1 min-w-0 space-y-3 pt-6 sm:pt-2 fit:flex fit:min-h-0 fit:flex-col fit:space-y-2 fit:pt-0!">
+        <div class="w-full flex-1 min-w-0 space-y-3 pt-2 fit:flex fit:min-h-0 fit:flex-col fit:space-y-2 fit:pt-0!">
           <!-- In a window that fits, the table takes the height left over and is
                sized by whichever of width and height runs out first (16:10).
                The padding is room for the seats that hang over the rail. -->
@@ -1429,7 +1442,11 @@ if (import.meta.dev) {
               class="inline-flex items-center gap-3 bg-amber-900/40 border-2 border-amber-500/60 rounded-full px-5 py-2 shadow-lg shadow-amber-500/10"
             >
               <div class="w-2.5 h-2.5 rounded-full bg-amber-400 animate-pulse" />
-              <span class="text-sm sm:text-base font-bold text-amber-200">
+              <span v-if="foldAskedAt !== null" role="status" class="text-sm sm:text-base font-bold text-amber-200">
+                Checking is free
+                <span class="text-amber-400/80 font-normal ml-1">— press Fold again to give up the hand</span>
+              </span>
+              <span v-else class="text-sm sm:text-base font-bold text-amber-200">
                 Your turn
                 <span class="text-amber-400/80 font-normal ml-1 font-mono tabular-nums">{{ gs.toCall.value > 0 ? `— ${formatPot(gs.toCall.value)} to call` : '— check or bet' }}</span>
               </span>
@@ -1475,7 +1492,7 @@ if (import.meta.dev) {
                 'text-red-400': queuedAction === 'fold',
                 'text-gray-300': queuedAction === 'check',
                 'text-blue-400': queuedAction === 'call',
-              }">{{ queuedAction }}{{ queuedAction === 'call' ? ` ${formatPot(queuedCallPrice)}` : '' }}</span>
+              }">{{ queuedAction === 'fold' ? 'check / fold' : queuedAction }}{{ queuedAction === 'call' ? ` ${formatPot(queuedCallPrice)}` : '' }}</span>
               <button
                 class="text-xs text-gray-400 hover:text-white underline underline-offset-2 transition-colors"
                 @click="queuedAction = null"
@@ -1489,9 +1506,9 @@ if (import.meta.dev) {
               v-else-if="!gs.heroTurn.value && !gs.hero.value?.folded && gs.street.value !== 'showdown' && gs.dealt.value"
               class="flex gap-2"
             >
-              <UTooltip text="Queue a fold — will execute when it's your turn. Click cancel to change your mind.">
+              <UTooltip text="Folds to a bet when it's your turn, or checks if checking is free. Click cancel to change your mind.">
                 <UButton size="xs" variant="soft" color="error" @click="() => { queuedAction = 'fold' }">
-                  Pre-fold
+                  Check / fold
                 </UButton>
               </UTooltip>
               <UTooltip :text="gs.toCall.value > 0 ? `Queue a call of ${formatPot(gs.toCall.value)} — will execute when it\'s your turn, unless the price changes first` : 'Queue a check — will execute when it\'s your turn, unless someone bets first'">
@@ -1522,7 +1539,8 @@ if (import.meta.dev) {
               :street="gs.street.value"
               :coach-raise-to="coach.mode.value === 'before' && coach.advice.value?.action === 'RAISE' ? coach.advice.value.raiseTo : null"
               :enabled="gs.heroTurn.value && !engine.paused.value"
-              @fold="heroFold"
+              :fold-asked="foldAskedAt !== null"
+              @fold="pressFold"
               @check="heroCheck"
               @call="heroCall"
               @raise="heroRaise"

@@ -381,7 +381,7 @@ function resultClass(result: string): string {
             </div>
           </div>
           <div class="text-xs text-gray-600">
-            {{ originalHand.players.length }} players at {{ stake?.name }} stakes (${{ sb }}/${{ bb }})
+            {{ originalHand.players.length }} players at {{ stake?.name }} stakes ({{ stakeLabel(sb, bb) }})
           </div>
         </div>
 
@@ -409,7 +409,7 @@ function resultClass(result: string): string {
             REPLAY
           </span>
           <span class="text-sm text-gray-400">
-            Hand #{{ originalHand.handNumber }} — {{ stake?.name }} ${{ sb }}/${{ bb }}
+            Hand #{{ originalHand.handNumber }} — {{ stake?.name }} {{ stakeLabel(sb, bb) }}
           </span>
           <span class="text-xs px-2 py-0.5 rounded bg-gray-800 text-gray-300 uppercase tracking-wide">
             {{ gs.street.value }}
@@ -437,12 +437,12 @@ function resultClass(result: string): string {
                 :key="i"
                 :card="card"
                 :face-up="true"
-                size="md"
+                size="board"
               />
               <div
                 v-for="i in (5 - gs.visibleCommunity.value.length)"
                 :key="'empty-' + i"
-                class="w-20 h-[7rem] rounded-lg border border-dashed border-green-800/40"
+                class="w-[clamp(3rem,7.6cqw,5rem)] aspect-[5/7] rounded-lg border border-dashed border-green-800/40"
               />
             </template>
 
