@@ -2,6 +2,7 @@
 defineOptions({ name: 'career' })
 import config from '@config'
 import { useCareerStore } from '~/stores/career'
+import { money as fmt, stakeLabel } from '~/utils/chipFormat'
 
 const career = useCareerStore()
 const showRetireModal = ref(false)
@@ -37,7 +38,6 @@ function confirmRetire() {
   showRetireModal.value = false
 }
 
-const fmt = (n: number) => n % 1 === 0 ? `$${n}` : `$${n.toFixed(2)}`
 </script>
 
 <template>
@@ -63,12 +63,12 @@ const fmt = (n: number) => n % 1 === 0 ? `$${n}` : `$${n.toFixed(2)}`
       </div>
 
       <!-- Bankroll + actions -->
-      <div class="rounded-xl border border-gray-800 bg-gray-900 p-5 flex items-center justify-between">
+      <div class="rounded-xl border border-gray-800 bg-gray-900 p-5 flex flex-wrap items-center justify-between gap-4">
         <div>
           <div class="text-sm text-gray-400">Bankroll</div>
           <div class="text-3xl font-bold font-mono">{{ fmt(career.state.bankroll) }}</div>
           <div class="text-xs text-gray-500 mt-1">
-            Peak {{ fmt(career.state.peakBankroll) }} · {{ career.state.totalHands }} hands this run
+            Peak {{ fmt(career.state.peakBankroll) }} · {{ career.state.totalHands.toLocaleString('en-US') }} hands this run
           </div>
         </div>
         <div class="flex gap-2">
@@ -90,11 +90,11 @@ const fmt = (n: number) => n % 1 === 0 ? `$${n}` : `$${n.toFixed(2)}`
           :class="t.isCurrent ? 'bg-green-950/40 border border-green-800' : 'bg-gray-950/40'"
         >
           <div class="flex items-center gap-3">
-            <span class="font-mono text-xs w-16" :class="t.isCurrent ? 'text-green-400' : 'text-gray-500'">${{ t.sb }}/${{ t.bb }}</span>
+            <span class="font-mono text-xs w-24 shrink-0 whitespace-nowrap" :class="t.isCurrent ? 'text-green-400' : 'text-gray-500'">{{ stakeLabel(t.sb, t.bb) }}</span>
             <span :class="t.isCurrent ? 'text-white font-semibold' : t.reached ? 'text-gray-300' : 'text-gray-600'">{{ t.name }}</span>
             <span v-if="t.isCurrent" class="text-xs text-green-400">← you</span>
           </div>
-          <div class="text-xs text-gray-500 truncate max-w-[45%]">{{ t.roster.join(' · ') }}</div>
+          <div class="text-xs text-gray-400 truncate max-w-[45%] max-sm:hidden" :title="t.roster.join(' · ')">{{ t.roster.join(' · ') }}</div>
         </div>
         <div v-if="career.promotionProgress" class="pt-2 space-y-1 text-xs text-gray-400">
           <div class="flex justify-between">

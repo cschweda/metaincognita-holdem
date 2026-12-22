@@ -28,6 +28,15 @@ export function signedMoney(n: number, digits?: number): string {
   return (n > 0 ? '+' : n < 0 ? '−' : '') + '$' + body
 }
 
+/** Money outside the table: "$60,000", "$0.50". Cents only when there are any. */
+export function money(n: number): string {
+  const digits = Number.isInteger(n) ? 0 : 2
+  return `$${n.toLocaleString('en-US', { minimumFractionDigits: digits, maximumFractionDigits: digits })}`
+}
+
+/** The blinds as a stake is named: "$0.25/$0.50", "$2.50/$5". */
+export const stakeLabel = (sb: number, bb: number): string => `${money(sb)}/${money(bb)}`
+
 export type ChipFormatter = (n: number) => string
 
 export const CHIP_FORMAT_KEY: InjectionKey<ChipFormatter> = Symbol('chipFormat')

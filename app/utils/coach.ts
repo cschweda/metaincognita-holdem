@@ -13,7 +13,7 @@
 import { recommend, callPrice, type HandAnalysis } from './handAnalysis'
 import { bettorEquityShift, type OpponentRead } from './opponentRead'
 import { lineActor } from './observedStats'
-import { lerpPoints, equityVsRangeWidth, SHOVE_RANGE } from './rangeEquity'
+import { lerpPoints, handEquityVsRange, SHOVE_RANGE } from './rangeEquity'
 
 export type CoachAction = HandAnalysis['action']
 
@@ -279,9 +279,11 @@ interface ShortSpot { action: CoachAction; reasoning: string; shove: boolean }
 /**
  * The preflop answer when the stack is too short to play a flop, or when
  * the call is for all the chips or against a shove-sized raise. Null when
- * neither applies: the ordinary advice stands.
+ * neither applies: the ordinary advice stands. `p` is the hand's percentile,
+ * moved a little when asking how firm the answer is, and `lean` the same in
+ * points of equity.
  */
-function shortOrAllInPreflop(ctx: CoachContext, p: number, raises: number, callers: number, limpers: number, heroRaised: boolean, ordinary: CoachAction, allIns?: number): ShortSpot | null {
+function shortOrAllInPreflop(ctx: CoachContext, p: number, raises: number, callers: number, limpers: number, heroRaised: boolean, ordinary: CoachAction, allIns?: number, lean = 0): ShortSpot | null {
   const bb = ctx.bb
   const stackBB = (ctx.heroChips + ctx.heroBet) / bb
   const currentBet = ctx.heroBet + ctx.toCall
@@ -313,7 +315,9 @@ function shortOrAllInPreflop(ctx: CoachContext, p: number, raises: number, calle
   // (players, not raises: an open, a 3-bet and a 4-bet shove between two
   // players is one opponent, and counting three folded aces)
   const against = Math.max(1, allIns ?? 1) + callers
-  const have = equityVsRangeWidth(p, theirRange) * Math.pow(0.65, against - 1)
+  // ("a little weaker, a little stronger" moves this figure too: the hand
+  // stays the same hand, so its neighbours in the ranking say nothing)
+  const have = Math.max(0, handEquityVsRange(ctx.handPct ?? p, theirRange) + lean) * Math.pow(0.65, against - 1)
   const price = ` The call needs ${needs.toFixed(0)}% and this hand has about ${have.toFixed(0)}% against the hands that play this way.`
 
   if (raises >= 1 && ctx.toCall > 0) {
@@ -517,8 +521,8 @@ export function coachAdvice(a: HandAnalysis, ctx: CoachContext): CoachAdvice {
   let main = decide(equity, a.chenScore)
   // Before the flop: a short stack, an all-in call or a shove-sized raise is decided on its own terms
   const pre = ctx.preflop
-  const shortAt = (p: number, ordinary: CoachAction): ShortSpot | null => preflop && ctx.handPct !== undefined
-    ? shortOrAllInPreflop(ctx, p, pre ? pre.raises : (preflopRaised ? 1 : 0), pre?.callers ?? 0, pre?.limpers ?? 0, pre?.heroRaised ?? false, ordinary, pre?.allIns)
+  const shortAt = (p: number, ordinary: CoachAction, lean = 0): ShortSpot | null => preflop && ctx.handPct !== undefined
+    ? shortOrAllInPreflop(ctx, p, pre ? pre.raises : (preflopRaised ? 1 : 0), pre?.callers ?? 0, pre?.limpers ?? 0, pre?.heroRaised ?? false, ordinary, pre?.allIns, lean)
     : null
   const short = shortAt(ctx.handPct ?? 1, main.action)
   if (short) main = { action: short.action, reasoning: short.reasoning, kind: 'value', note: '' }
@@ -527,8 +531,8 @@ export function coachAdvice(a: HandAnalysis, ctx: CoachContext): CoachAdvice {
   // How firm: the same spot six points of equity (one Chen point) either way
   const votes: [CoachAction, number][] = [
     [main.action, 50],
-    [short ? (shortAt(Math.min(1, ctx.handPct! + 0.05), main.action)?.action ?? main.action) : decide(Math.max(0, equity - 6), a.chenScore - 1).action, 25],
-    [short ? (shortAt(Math.max(0, ctx.handPct! - 0.05), main.action)?.action ?? main.action) : decide(Math.min(100, equity + 6), a.chenScore + 1).action, 25],
+    [short ? (shortAt(Math.min(1, ctx.handPct! + 0.05), main.action, -6)?.action ?? main.action) : decide(Math.max(0, equity - 6), a.chenScore - 1).action, 25],
+    [short ? (shortAt(Math.max(0, ctx.handPct! - 0.05), main.action, 6)?.action ?? main.action) : decide(Math.min(100, equity + 6), a.chenScore + 1).action, 25],
   ]
 
   const allInCall = facingBet && ctx.toCall >= ctx.heroChips

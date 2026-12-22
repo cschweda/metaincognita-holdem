@@ -90,9 +90,9 @@ const cardWidth = computed(() => (props.isHero ? 'w-[clamp(3.25rem,9.2cqw,6rem)]
     <div
       v-if="actionBadge"
       class="absolute -top-5 left-1/2 -translate-x-1/2 z-20
-             px-2.5 py-0.5 rounded-full text-[0.65rem] font-bold uppercase tracking-wide
+             px-2.5 py-0.5 rounded-full text-[0.65rem] font-bold uppercase tracking-wide max-sm:px-2 max-sm:tracking-normal
              shadow-lg whitespace-nowrap min-w-[3.5rem] text-center tabular-nums"
-      :class="actionBadge.color"
+      :class="[actionBadge.color, { 'max-sm:hidden': folded, 'max-sm:-top-2': !isHero }]"
     >
       {{ actionBadge.text }}
     </div>
@@ -106,7 +106,7 @@ const cardWidth = computed(() => (props.isHero ? 'w-[clamp(3.25rem,9.2cqw,6rem)]
           <PlayingCard :card="holeCards[0]" face-up :size="isHero ? 'hero' : 'seat'" />
           <PlayingCard :card="holeCards[1]" face-up :size="isHero ? 'hero' : 'seat'" />
         </div>
-        <span class="absolute -bottom-1 left-1/2 -translate-x-1/2 z-10 rounded bg-gray-950/85 px-1.5 text-[0.6rem] font-semibold uppercase tracking-wide text-red-300">Folded</span>
+        <span class="absolute -bottom-1 max-sm:bottom-4 left-1/2 -translate-x-1/2 z-10 rounded bg-gray-950/85 px-1.5 text-[0.6rem] font-semibold uppercase tracking-wide text-red-300">Folded</span>
       </template>
       <template v-else-if="holeCards && !folded">
         <div class="flex" :class="[isHero ? 'gap-1 sm:gap-2' : 'gap-0.5 sm:gap-1', { 'cursor-pointer': peekable && !isHero }]" @click="togglePeek">
@@ -136,8 +136,9 @@ const cardWidth = computed(() => (props.isHero ? 'w-[clamp(3.25rem,9.2cqw,6rem)]
 
     <!-- Nameplate -->
     <div
-      class="relative flex items-center gap-2 rounded-xl px-2 py-1 sm:pl-1.5 sm:pr-3 sm:py-1.5 min-w-0 border shadow-lg transition-all duration-300"
+      class="relative flex items-center gap-2 rounded-xl px-2 py-1 max-sm:py-0.5 sm:pl-1.5 sm:pr-3 sm:py-1.5 min-w-0 border shadow-lg transition-all duration-300"
       :class="[
+        isHero ? 'max-sm:min-w-20' : 'max-sm:-mt-4',
         isHero
           ? 'bg-emerald-950/90 border-emerald-500/50 text-emerald-50'
           : 'bg-gray-900/90 border-gray-600/40 text-gray-100',
@@ -151,10 +152,10 @@ const cardWidth = computed(() => (props.isHero ? 'w-[clamp(3.25rem,9.2cqw,6rem)]
       <BotAvatar :name="name" size="sm" :label="isHero ? 'YOU' : undefined" class="hidden sm:flex" />
       <div class="min-w-0 text-left">
         <div class="flex items-center gap-1">
-          <span class="font-semibold text-xs sm:text-sm leading-tight truncate max-w-20 sm:max-w-24">{{ name }}</span>
+          <span class="font-semibold text-xs sm:text-sm leading-tight truncate max-w-[4.25rem] sm:max-w-24">{{ name }}</span>
           <button
             v-if="!isHero"
-            class="text-gray-400 hover:text-gray-200 transition-colors opacity-0 group-hover:opacity-100 focus:opacity-100"
+            class="max-sm:hidden text-gray-400 hover:text-gray-200 transition-colors opacity-0 group-hover:opacity-100 focus:opacity-100"
             :aria-label="`${name}: profile and settings`"
             @click.stop="emit('settings')"
           >
@@ -166,7 +167,7 @@ const cardWidth = computed(() => (props.isHero ? 'w-[clamp(3.25rem,9.2cqw,6rem)]
         </div>
       </div>
       <!-- Position, on the plate's corner -->
-      <PositionBadge v-if="position" :position="position" class="absolute -top-2 -right-2 shadow" />
+      <PositionBadge v-if="position" :position="position" class="absolute -top-2 -right-2 max-sm:-top-3 max-sm:right-0 shadow" />
     </div>
   </div>
 </template>

@@ -50,6 +50,9 @@ export const LINES: Record<string, Fn> = {
   'river-shove-ip': c => (c.street === 'river' && c.toCall === 0 && c.toActBehind === 0 && c.base!.type === 'check' && c.chips > 0 ? jam(c) : c.base!),
   /** Sound play, but shove any flop the baseline would have checked. */
   'flop-shove': c => (c.street === 'flop' && c.toCall === 0 && c.base!.type === 'check' && c.chips > 0 ? jam(c) : c.base!),
+  /** Sound play, but shove the flop with the pairs and better it would have bet. It earns if the bots call flop shoves too lightly. */
+  'flop-shove-value': c => (c.street === 'flop' && c.toCall === 0 && c.base!.type === 'raise'
+    && ['top-pair', 'two-pair', 'strong'].includes(handStrength(c.holeCards, c.community)) ? jam(c) : c.base!),
   /** Sound play, but shove any river the baseline would have checked. */
   'river-shove': c => (c.street === 'river' && c.toCall === 0 && c.base!.type === 'check' && c.chips > 0 ? jam(c) : c.base!),
   /** Sound play, but bet three quarters of the pot on any river it would have checked. */
@@ -93,7 +96,8 @@ export const CELLS: LeakCell[] = [
   // The hero covers shorter bots
   cell('open-jam', 8, 15, 200), cell('open-jam', 8, 30, 200), cell('open-jam', 8, 50, 200),
   cell('3bet-jam', 8, 30, 200), cell('open-jam', 6, 30, 100), cell('3bet-jam', 8, 30, 100),
-  cell('flop-shove', 8, 30, 300), cell('river-shove', 8, 30, 300), cell('river-shove', 8, 50, 300),
+  cell('flop-shove', 8, 30, 300), cell('flop-shove', 6, 30), cell('flop-shove-value', 8, 30, 300), cell('flop-shove-value', 8, 30),
+  cell('river-shove', 8, 30, 300), cell('river-shove', 8, 50, 300),
   // Short-handed, equal stacks
   cell('open-jam', 2, 13), cell('open-jam', 2, 30), cell('open-jam', 2, 50), cell('open-jam', 2, 100),
   cell('open-jam', 3, 30), cell('open-jam', 3, 50), cell('open-jam', 4, 30),
