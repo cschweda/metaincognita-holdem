@@ -64,13 +64,13 @@ describe('movement rules', () => {
     ...freshCareer(cfg, NOW), currentTier: tier, bankroll, handsAtTier,
   })
   it('promotes only when BOTH bankroll and hands gates pass', () => {
-    // next stake from tier 1 is Low ($1 bb): 10 buy-ins = $1000
-    expect(evaluateMovement(at(1, 1000, 100), cfg, stakes).moved).toBe('up')
-    expect(evaluateMovement(at(1, 999, 100), cfg, stakes).moved).toBe(null)
-    expect(evaluateMovement(at(1, 1000, 99), cfg, stakes).moved).toBe(null)
+    // next stake from tier 1 is Low ($1 bb): 5 buy-ins = $500
+    expect(evaluateMovement(at(1, 500, 100), cfg, stakes).moved).toBe('up')
+    expect(evaluateMovement(at(1, 499, 100), cfg, stakes).moved).toBe(null)
+    expect(evaluateMovement(at(1, 500, 99), cfg, stakes).moved).toBe(null)
   })
   it('promotion resets handsAtTier and moves one tier', () => {
-    const r = evaluateMovement(at(1, 1000, 150), cfg, stakes)
+    const r = evaluateMovement(at(1, 500, 150), cfg, stakes)
     expect(r.state.currentTier).toBe(2)
     expect(r.state.handsAtTier).toBe(0)
     expect(r.state.peakTier).toBe(2)

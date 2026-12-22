@@ -473,7 +473,8 @@ export default {
     // (any losing session at Micro busted the run — caught in live testing)
     startingBankroll: 150,
     buyInBB: 100,
-    promoteBuyIns: 10,
+    // 10 took a strong player about 24,000 hands to reach Nosebleed; 5 about 13,000
+    promoteBuyIns: 5,
     promoteMinHands: 100,
     demoteBuyIns: 2,
     playerCount: 6,
