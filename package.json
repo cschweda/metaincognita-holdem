@@ -15,6 +15,7 @@
     "typecheck": "nuxt typecheck",
     "probe": "vite-node scripts/exploit-probe.ts",
     "probe:composite": "vite-node scripts/composite-probe.ts",
+    "probe:career": "VITEST=1 CAREER_PROBE=1 vite-node scripts/career-probe.ts",
     "probe:coach": "VITEST=1 COACH_PROBE=1 vite-node scripts/coach-probe.ts",
     "probe:style": "VITEST=1 STYLE_PROBE=1 vite-node scripts/style-probe.ts",
     "probe:leaks": "VITEST=1 LEAK_PROBE=1 vite-node scripts/leak-probe.ts"
