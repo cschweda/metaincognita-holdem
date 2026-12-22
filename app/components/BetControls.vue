@@ -29,12 +29,14 @@ const props = withDefaults(defineProps<{
   bb: number
   enabled?: boolean
   street?: string // 'preflop' switches the presets to blind multiples
+  foldAsked?: boolean // Fold was pressed when checking is free: the button asks for a second press
   coachRaiseTo?: number | null // the coach's raise size, when it is advising a raise and may say so
 }>(), {
   enabled: true,
   heroBet: 0,
   raiseAllowed: true,
   street: '',
+  foldAsked: false,
   coachRaiseTo: null,
 })
 
@@ -241,10 +243,11 @@ const raiseVerb = computed(() => (isAllIn.value ? 'All-in' : canCheck.value && p
       <button
         data-action="fold"
         class="flex h-14 sm:h-16 items-center justify-center gap-2 rounded-xl border border-red-500/40 bg-red-800/80 text-lg sm:text-xl font-bold text-red-50 shadow-lg shadow-black/30 transition-all hover:bg-red-700/90 active:scale-[0.98]"
-        title="Give up the hand"
+        :class="foldAsked ? 'ring-2 ring-amber-400' : ''"
+        :title="canCheck ? 'Give up the hand (checking is free, so this asks first)' : 'Give up the hand'"
         @click="emit('fold')"
       >
-        Fold <kbd class="hidden sm:inline rounded bg-black/30 px-1.5 py-0.5 text-[0.65rem] font-semibold text-red-200">F</kbd>
+        <span :class="foldAsked ? 'text-base leading-tight sm:text-xl' : ''">{{ foldAsked ? 'Fold anyway?' : 'Fold' }}</span> <kbd class="hidden sm:inline rounded bg-black/30 px-1.5 py-0.5 text-[0.65rem] font-semibold text-red-200">F</kbd>
       </button>
 
       <button

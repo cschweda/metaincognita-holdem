@@ -546,7 +546,7 @@ function onGameKeydown(e: KeyboardEvent) {
   const action = hotkeyAction(e)
   if (!action) return
   e.preventDefault()
-  if (action === 'fold') heroFold()
+  if (action === 'fold') { if (!e.repeat) pressFold() }
   else if (action === 'call') {
     if (gs.toCall.value > 0) heroCall()
     else heroCheck()
@@ -655,6 +655,19 @@ function noteHeroStyle(type: 'fold' | 'check' | 'call' | 'raise', raiseTo?: numb
 function heroInStealSeat(): boolean {
   return isStealSeat(positions.value[0], gs.playerStates.value.filter(p => !p.eliminated).length)
 }
+
+// Fold, from the button or the F key. When checking is free the first press
+// only asks; see foldPress in utils/heroInput.ts.
+const foldAskedAt = ref<number | null>(null)
+function pressFold() {
+  if (!gs.heroTurn.value) return
+  const now = Date.now()
+  const result = foldPress(gs.toCall.value, foldAskedAt.value, now)
+  if (result === 'ask') foldAskedAt.value = now
+  else if (result === 'fold') heroFold()
+}
+// The question belongs to one decision: the next one starts afresh
+watch(() => [gs.heroTurn.value, gs.street.value, gs.toCall.value], () => { foldAskedAt.value = null })
 
 function heroFold() {
   if (!gs.heroTurn.value) return
@@ -1429,7 +1442,11 @@ if (import.meta.dev) {
               class="inline-flex items-center gap-3 bg-amber-900/40 border-2 border-amber-500/60 rounded-full px-5 py-2 shadow-lg shadow-amber-500/10"
             >
               <div class="w-2.5 h-2.5 rounded-full bg-amber-400 animate-pulse" />
-              <span class="text-sm sm:text-base font-bold text-amber-200">
+              <span v-if="foldAskedAt !== null" role="status" class="text-sm sm:text-base font-bold text-amber-200">
+                Checking is free
+                <span class="text-amber-400/80 font-normal ml-1">— press Fold again to give up the hand</span>
+              </span>
+              <span v-else class="text-sm sm:text-base font-bold text-amber-200">
                 Your turn
                 <span class="text-amber-400/80 font-normal ml-1 font-mono tabular-nums">{{ gs.toCall.value > 0 ? `— ${formatPot(gs.toCall.value)} to call` : '— check or bet' }}</span>
               </span>
@@ -1475,7 +1492,7 @@ if (import.meta.dev) {
                 'text-red-400': queuedAction === 'fold',
                 'text-gray-300': queuedAction === 'check',
                 'text-blue-400': queuedAction === 'call',
-              }">{{ queuedAction }}{{ queuedAction === 'call' ? ` ${formatPot(queuedCallPrice)}` : '' }}</span>
+              }">{{ queuedAction === 'fold' ? 'check / fold' : queuedAction }}{{ queuedAction === 'call' ? ` ${formatPot(queuedCallPrice)}` : '' }}</span>
               <button
                 class="text-xs text-gray-400 hover:text-white underline underline-offset-2 transition-colors"
                 @click="queuedAction = null"
@@ -1489,9 +1506,9 @@ if (import.meta.dev) {
               v-else-if="!gs.heroTurn.value && !gs.hero.value?.folded && gs.street.value !== 'showdown' && gs.dealt.value"
               class="flex gap-2"
             >
-              <UTooltip text="Queue a fold — will execute when it's your turn. Click cancel to change your mind.">
+              <UTooltip text="Folds to a bet when it's your turn, or checks if checking is free. Click cancel to change your mind.">
                 <UButton size="xs" variant="soft" color="error" @click="() => { queuedAction = 'fold' }">
-                  Pre-fold
+                  Check / fold
                 </UButton>
               </UTooltip>
               <UTooltip :text="gs.toCall.value > 0 ? `Queue a call of ${formatPot(gs.toCall.value)} — will execute when it\'s your turn, unless the price changes first` : 'Queue a check — will execute when it\'s your turn, unless someone bets first'">
@@ -1522,7 +1539,8 @@ if (import.meta.dev) {
               :street="gs.street.value"
               :coach-raise-to="coach.mode.value === 'before' && coach.advice.value?.action === 'RAISE' ? coach.advice.value.raiseTo : null"
               :enabled="gs.heroTurn.value && !engine.paused.value"
-              @fold="heroFold"
+              :fold-asked="foldAskedAt !== null"
+              @fold="pressFold"
               @check="heroCheck"
               @call="heroCall"
               @raise="heroRaise"

@@ -22,7 +22,7 @@ A browser-based No-Limit Texas Hold'em cash-game simulator with 27 heuristic bot
 - **One hand.** `dealNewHand` builds and Fisher-Yates-shuffles a deck with `Math.random`, deals two cards to each seat, burns and deals the whole board up front, and moves the button. `postBlindsAndStartBetting` posts the blinds, then `runBettingRound` walks the seats until nobody is left to act: a bot waits a random "thinking" delay and decides; the hero's turn stops the loop until you click or press a key. Every action goes through `applyEngineAction` in `app/utils/bettingEngine.ts`, which clamps raises to the legal minimum and to the stack. When a street starts, `startBettingRound` decides who has to act: nobody, if at most one player has chips left and owes nothing to an all-in. `advanceStreet` reveals the next street, or runs the board out when at most one player still has chips. At hand end the last player standing takes the pot; otherwise `calculateSidePots` and `awardPots` (`app/utils/sidePots.ts`) split it by each player's total investment over the five-card board, with every chip that went in (folded players' included) paid out. Bot tilt, your hero model and the hand record are updated, and you click **Deal Next Hand**. A bot that is out of chips is marked eliminated: from the next deal its seat gets no cards, no blind and no button, and position labels are laid out for the players still in.
 - **One bot decision.** `index.vue` takes the seat's configured stats, applies tilt (`applyTilt`), looks up the persona's consistency by the seat's preset, and builds a read on you (the session window, blended with the Nemesis book and scaled by that bot's familiarity when Nemesis is on), which it passes only while you are still in the hand. It passes those plus the bot's own two cards, the street-visible board, pot, bet to call, stack, seat label, whether the bot acts last among the players who can still act, whether the bet it faces is yours, and table context to `decideBotAction()` in `app/utils/botDecision.ts`. That function re-slices the board to the current street, rolls for a misplay, applies hero adaptation and table flow to a copy of the profile, runs the preflop or postflop branch logic, and applies a stack-commitment rule to the result. It returns `fold`, `check`, `call` or `raise` with a raise-to amount. See [Preflop Decision Flow](#preflop-decision-flow) and [Postflop Decision Flow](#postflop-decision-flow).
 - **What is saved.** Only `localStorage`: the current session and its hands (`holdem-session-stats`), the career (`holdem-career-v1`), the Nemesis book (`holdem-nemesis-v1`), three commentary slider values, four table preferences (coach mode, chip unit, auto-deal, collapsed panel cards), and the debug-log switch. See [Persistence](#persistence).
-- **How it is checked.** `yarn test` runs 80 Vitest files (1,818 tests). Four of them are regression gates on bot strength: the [exploit probe](#exploit-probe-adversarial-validation) plays nine degenerate scripted strategies against a pro lineup and fails if any wins 10 bb/100 or more, the [composite probe](#composite-probe-round-8) measures single deviations from a solid baseline, the [style probe](#style-probe) fails if the bots' read of your style can be turned against them, and the [leak probe](#leak-probe-round-15) plays the shove lines at the tables the others never sat at: short-handed, unequal stacks, the depths in between. GitHub Actions runs `yarn test` on every pull request and on pushes to `main`.
+- **How it is checked.** `yarn test` runs 80 Vitest files (1,822 tests). Four of them are regression gates on bot strength: the [exploit probe](#exploit-probe-adversarial-validation) plays nine degenerate scripted strategies against a pro lineup and fails if any wins 10 bb/100 or more, the [composite probe](#composite-probe-round-8) measures single deviations from a solid baseline, the [style probe](#style-probe) fails if the bots' read of your style can be turned against them, and the [leak probe](#leak-probe-round-15) plays the shove lines at the tables the others never sat at: short-handed, unequal stacks, the depths in between. GitHub Actions runs `yarn test` on every pull request and on pushes to `main`.
 - **Debug log.** Off by default. `holdemLog('on')` in the browser console makes that browser print each decision and each finished hand; the live per-decision lines show only your own hole cards, and bot cards appear in the block printed after the hand ends. See [Debug Hand Log](#debug-hand-log-browser-console).
 
 ### Bot AI
@@ -105,7 +105,7 @@ A browser-based No-Limit Texas Hold'em cash-game simulator with 27 heuristic bot
 
 ## Known Issues
 
-Everything the reviews and audits through Round 19 (December 2026) found is fixed and logged in the [Audit Log](#audit-log), with these exceptions logged there as open or accepted (Round 17, finding 1; Round 16, findings 3, 4, 8, 10 and 11; Round 15, findings 8, 17, 23 and 24): folding one pair to the bots' river bets still earns about 3 to 5 bb/100; 30bb bots fold too often to a flop shove from a hero who covers them (+6.5); the shortcut that prices all-in calls flatters suited connectors; the table is cramped on a phone; the big blind over-folds small raises in multiway pots; the coach classes a hand that plays only the board's pairs as air, and a few of its labels are loose; and practising a hand again on `/replay` seats the table from the session's defaults, not the hand's own. `yarn audit` reports no advisories. The rest are caveats on the PokerStars export:
+Everything the reviews and audits through Round 19 (December 2026) found is fixed and logged in the [Audit Log](#audit-log), with these exceptions logged there as open or accepted (Round 17, finding 1; Round 16, findings 3, 4, 8 and 10; Round 15, findings 8, 17, 23 and 24): folding one pair to the bots' river bets still earns about 3 to 5 bb/100; 30bb bots fold too often to a flop shove from a hero who covers them (+6.5); the shortcut that prices all-in calls flatters suited connectors; the table is cramped on a phone; the big blind over-folds small raises in multiway pots; the coach classes a hand that plays only the board's pairs as air, and a few of its labels are loose; and practising a hand again on `/replay` seats the table from the session's defaults, not the hand's own. `yarn audit` reports no advisories. The rest are caveats on the PokerStars export:
 
 - **It has not been loaded into a commercial tracker.** The export follows the PokerStars cash-game format and round-trips through this app's own importer; import into PokerTracker, Hold'em Manager or similar is untested.
 - **Some showdown wording is unconfirmed for lack of samples.** The showdown rules were derived from about 420 genuine PokerStars hold'em hand histories in open-source parser test suites and reproduce 785 of the 787 shown-hand descriptions there. Those samples do not settle the kicker qualifier on two same-named flushes or on four of a kind, or the wording of a straight flush and a royal flush; and the qualifier for the better of two three-of-a-kind hands is inferred.
@@ -130,7 +130,7 @@ Everything the reviews and audits through Round 19 (December 2026) found is fixe
 - [Getting Started](#getting-started)
 - [Project Structure](#project-structure)
 - [Configuration](#configuration)
-- [Test Suites](#test-suites) -- 1,818 tests across 80 files
+- [Test Suites](#test-suites) -- 1,822 tests across 80 files
 - [Poker Glossary](#poker-glossary)
 - [Security](#security) -- red/blue audit log
   - [Architecture & Threat Model](#architecture--threat-model) · [Audit Log](#audit-log) · [Security Headers](#security-headers) · [Accepted Risks](#accepted-risks)
@@ -236,7 +236,8 @@ The "About this opponent" card (`app/utils/observedStats.ts`, `app/utils/opponen
 - Raise amounts are raise-to totals, clamped between the min-raise and all-in. All-in is your remaining stack plus the chips you already have in front of you this street (a big blind with 198 behind and 2 posted is all-in to 200)
 - When a short all-in raises over you after you have acted, the Raise button and sizing controls are hidden: you may only call the difference or fold
 - Prominent bankroll display with running P&L and +/- from starting stack
-- **Pre-action queuing**: "Pre-fold" and "Pre-check" / "Pre-call" buttons while bots are acting. A queued call is for the price shown when you queued it (the chip reads `CALL $X`): if a raise changes the price before your turn, the queue is dropped and you decide. A queued check is dropped as soon as there is something to call. A queued fold always goes through. Cancel anytime before your turn.
+- **Pre-action queuing**: "Check / fold" and "Pre-check" / "Pre-call" buttons while bots are acting. A queued call is for the price shown when you queued it (the chip reads `CALL $X`): if a raise changes the price before your turn, the queue is dropped and you decide. A queued check is dropped as soon as there is something to call. A queued "Check / fold" folds to a bet and checks when checking is free. Cancel anytime before your turn.
+- **Fold guard**: when checking is free, the first press of Fold (button or `F`) only asks, and a second press folds. A double click or a held key does not count as the second press. Facing a bet, Fold works at once
 - **Hotkeys on your turn**: `F` fold, `C` check or call, `R` raise to the amount on the raise button (applied as a call when a short all-in has closed your raise). At any time at the table: `A` switches auto-deal, `P` pauses or resumes, and `D` deals the next hand once one is over. Keys pressed with Cmd, Ctrl or Alt held are left to the browser, and no table key works while a dialog (a bot profile, the session, the ranges, the full breakdown) is open over the table. They are bound only while the game page is the active route.
 
 ### Bot Configurator
@@ -1263,7 +1264,7 @@ Bot behavior is checked at several levels:
 | Runtime for build/tests | Node 22 (`.nvmrc` pins 22.23.4; CI uses Node 22) |
 | Web deploy | Netlify (static SPA, `netlify.toml`) |
 | Analytics | Plausible (cookieless page views only) |
-| Testing | Vitest (1,818 tests across 80 files) |
+| Testing | Vitest (1,822 tests across 80 files) |
 | CI | GitHub Actions: `yarn test` on pull requests and pushes to `main` |
 
 ## Bot Simulation Script
@@ -1383,7 +1384,7 @@ yarn dev
 # The README screenshots are /, /?quickstart&demo=30&seed=11&stop=flop and
 # /?quickstart&demo=12&seed=9&commentary=tv&stop=turn at 1600x1000.
 
-# Run tests (80 files, 1,818 tests; includes the probe gates and the coach gate)
+# Run tests (80 files, 1,822 tests; includes the probe gates and the coach gate)
 yarn test
 
 # Type-check
@@ -1495,7 +1496,7 @@ metaincognita-holdem/
 │   ├── exploit-probe.ts           # Adversarial hero strategies vs pros — reports EV in bb/100
 │   ├── simulate.ts                # Headless bot-vs-bot simulation with stats
 │   └── style-probe.ts             # Hero styles with the bots' style read off and on — measures the adaptation
-├── tests/                         # 80 Vitest files (1,818 tests) + vitest.setup.ts
+├── tests/                         # 80 Vitest files (1,822 tests) + vitest.setup.ts
 ├── holdem.config.ts               # Game parameters: stakes, personas, strategy constants, career, nemesis, tilt
 ├── nuxt.config.ts                 # Nuxt 4 config — head meta, Plausible snippet, icon client-bundle
 ├── netlify.toml                   # Static deploy config — SPA redirect + security headers
@@ -1537,7 +1538,7 @@ All data lives in the browser. There is no backend, no database, no serverless f
 
 ## Test Suites
 
-Run all tests: `yarn test` (1,818 tests in 80 files). `tests/composite-probe.test.ts` accounts for 19 of them; without it the suite is 1,799 tests in 79 files.
+Run all tests: `yarn test` (1,822 tests in 80 files). `tests/composite-probe.test.ts` accounts for 19 of them; without it the suite is 1,803 tests in 79 files.
 
 ### Phase 1 -- Seats (`phase1-seats.test.ts`)
 - Position labels correct for all table sizes: heads-up (2) through full ring (8)
@@ -1688,7 +1689,7 @@ Every file under `tests/` not described above, with its test count:
 | `dev-hand-log` | 8 | The console log prints nothing until switched on; the live per-decision line never prints a bot's hole cards; removed config leftovers stay removed |
 | `engine-chip-integrity` | 20 | Side pots conserve chips; an all-in is answered; a short all-in raise must be called but cannot be re-raised; short all-ins that add up to a full raise reopen the betting; busted seats leave the rotation; All-In commits the whole stack |
 | `exploit-probe` | 37 | Exploit probe gate: 9 strategies at 100/25/20bb, multi-seat cells, determinism |
-| `hero-input` | 19 | Hotkeys ignore modifier keys; a queued call holds its price; career mode has no free re-buy; pot-fraction raise sizes |
+| `hero-input` | 23 | Hotkeys ignore modifier keys; a queued call holds its price; Fold asks first when checking is free; career mode has no free re-buy; pot-fraction raise sizes |
 | `hero-model` | 11 | Nemesis book: decay, familiarity, blending, scouting-report text |
 | `hero-record` | 14 | Hero action-log parsing without name collisions; VPIP is a preflop call or raise |
 | `hub-exit` | 13 | The hub link exists on every route and behaves as specified |
@@ -1855,7 +1856,7 @@ Scope: an assessment of the whole app (the maths, the table, the bots, whether i
 |---|----------|---------|--------|
 | 9 | Medium | **The career ladder stops getting harder after the second stake.** A solid hero makes +18.9 ± 4.2 bb/100 at Micro, then +4.8 ± 3.9, +3.0 ± 4.6, +4.0 ± 4.1, +7.8 ± 3.4 and +8.4 ± 6.7 going up. The bots at $25/$50 are no tougher than the bots at $0.50/$1 as far as 12 seeds can tell. | **Fixed** in Round 19. |
 | 10 | Low | **On a phone the table is cramped**: at 390 pixels wide the hero's cards cover the bottom of the board, and the board covers two opponents' names. | **Open** — needs a portrait table. |
-| 11 | Low | **Fold is offered, and the F key folds, when checking is free.** | **Open** — a one-line guard, but a choice about how the table should behave. |
+| 11 | Low | **Fold is offered, and the F key folds, when checking is free.** | **Fixed** in December 2026: the first press asks and a second folds; the queued fold is now "Check / fold". |
 
 **Security**
 

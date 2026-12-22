@@ -33,13 +33,29 @@ export interface QueuedAction {
  * A queued call is consent to the price that was on offer when it was
  * queued, nothing more: if a raise behind has changed the price, it is
  * dropped. A queued check is dropped as soon as there is something to call.
- * A queued fold always goes through.
+ * A queued fold gives the hand up only if that saves money: when checking is
+ * free it checks.
  */
 export function resolveQueuedAction(queued: QueuedAction, toCall: number): 'fold' | 'check' | 'call' | null {
-  if (queued.type === 'fold') return 'fold'
+  if (queued.type === 'fold') return toCall > 0 ? 'fold' : 'check'
   if (queued.type === 'check') return toCall === 0 ? 'check' : null
   if (queued.type === 'call') return toCall > 0 && toCall === queued.price ? 'call' : null
   return null
+}
+
+/** A second Fold sooner than this is a double click, not an answer. */
+export const FOLD_CONFIRM_MIN_MS = 400
+
+/**
+ * What pressing Fold does. Facing a bet it folds. When checking is free, the
+ * first press only asks ('ask') and a second, separate press folds; a double
+ * click or a held key ('ignore') does not count as the second press.
+ * `askedAt` is when the question was put, or null if it has not been.
+ */
+export function foldPress(toCall: number, askedAt: number | null, now: number): 'fold' | 'ask' | 'ignore' {
+  if (toCall > 0) return 'fold'
+  if (askedAt === null) return 'ask'
+  return now - askedAt >= FOLD_CONFIRM_MIN_MS ? 'fold' : 'ignore'
 }
 
 /**
