@@ -774,7 +774,7 @@ function postflopHandStrength(holeCards: [Card, Card], community: Card[], knownD
   const draws = knownDraws ?? detectDraws(holeCards, community, { strict: true })
   for (const draw of draws) {
     if (draw.type.includes('Flush draw')) strength = Math.max(strength, 0.33 * 0.95)
-    if (draw.type.includes('Open-ended')) strength = Math.max(strength, 0.28 * 0.90)
+    if (draw.type.includes('Open-ended') || draw.type.includes('Double gutshot')) strength = Math.max(strength, 0.28 * 0.90)
     if (draw.type.includes('Gutshot')) strength = Math.max(strength, 0.18 * 0.82)
   }
 
@@ -1279,6 +1279,12 @@ function decidePreflopCore(profile: BotProfile, ctx: DecisionContext, rand: numb
     // constants (a bigger boost, a looser persona, a wider base formula)
     // can ever make folding unreachable here.
     if (handPct < Math.min(flatCallFreq * bbDefenseMult, STRAT.preflop.bbDefenseCeiling)) {
+      return { type: 'call' }
+    }
+    // A small raise and one caller: the price is worth it for the better
+    // hands the flat range above leaves out, and only for those
+    if (ctx.position === 'BB' && ctx.numActivePlayers === 3 && (ctx.preflopCallers ?? 0) === 1 && openSizeBB <= STRAT.preflop.bbDefenseFullBB
+      && rawHandPct < Math.min(STRAT.preflop.bbOneCallerDefend, effectiveVpip * 1.5)) {
       return { type: 'call' }
     }
     return { type: 'fold' }
@@ -1932,8 +1938,14 @@ function decidePostflopCore(profile: BotProfile, ctx: DecisionContext, _rand: nu
     // that starts at 100% (pot) and falls with the size.
     if (!hasMonster && toCall > 0 && ctx.street === 'flop' && betFrac > 1) {
       const shield = Math.max(0, Math.min((strength - STRAT.postflop.strongStrength) / 0.20, 1))
-      const continueProb = Math.max(STRAT.overbet.flopStrongMin, Math.min(
-        sizeMdf * (STRAT.overbet.flopStrongBase + shield * STRAT.overbet.flopStrongShield) * passiveBoost * sizingExploit, 1))
+      const OB = STRAT.overbet
+      // Between a bet with stacks behind and a shove, by how much of the stack
+      // it takes: with a cliff, a bet one chip short of all-in would be the
+      // better bluff
+      const committed = ctx.facingAllIn === true ? 1 : Math.min(toCall / Math.max(chips, 1), 1)
+      const share = (1 - committed) * (OB.flopStrongBase + shield * OB.flopStrongShield)
+        + committed * (OB.flopShoveBase + shield * OB.flopShoveShield)
+      const continueProb = Math.max(OB.flopStrongMin, Math.min(sizeMdf * share * passiveBoost * sizingExploit, 1))
       if (rng() > continueProb) return { type: 'fold' }
     }
 

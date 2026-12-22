@@ -1211,7 +1211,7 @@ if (import.meta.dev) {
           icon="i-lucide-arrow-left"
           @click="careerMode ? endCareerSession('leave') : backToSetup()"
         >
-          {{ careerMode ? 'Leave table' : 'Setup' }}
+          <span class="max-sm:sr-only">{{ careerMode ? 'Leave table' : 'Setup' }}</span>
         </UButton>
         <UTooltip text="Hold the bots and the inactivity clock. Key: P">
           <UButton
@@ -1222,13 +1222,13 @@ if (import.meta.dev) {
             :aria-pressed="engine.paused.value"
             @click="setPaused(!engine.paused.value)"
           >
-            {{ engine.paused.value ? 'Resume' : 'Pause' }}
+            <span class="max-sm:sr-only">{{ engine.paused.value ? 'Resume' : 'Pause' }}</span>
           </UButton>
         </UTooltip>
 
         <div class="flex flex-wrap items-baseline gap-x-3 gap-y-1 pl-1 text-sm">
           <h1 class="font-semibold text-white">
-            {{ settings?.playerCount === 6 ? '6-Max ' : settings?.playerCount === 2 ? 'Heads-up ' : '' }}NL Hold'em ${{ stake?.sb }}/${{ stake?.bb }}
+            <span class="max-sm:sr-only">{{ settings?.playerCount === 6 ? '6-Max ' : settings?.playerCount === 2 ? 'Heads-up ' : '' }}NL Hold'em </span>{{ stakeLabel(sb, bb) }}
           </h1>
           <span class="text-gray-400 font-mono text-xs">Hand #{{ session.handsPlayed + (gs.dealt.value && gs.street.value !== 'showdown' ? 1 : 0) }}</span>
           <span class="text-xs px-2 py-0.5 rounded bg-gray-800 text-gray-300 uppercase tracking-wide">
@@ -1236,20 +1236,20 @@ if (import.meta.dev) {
           </span>
         </div>
 
-        <div class="ml-auto flex flex-wrap items-center gap-2">
+        <div class="ml-auto flex max-sm:contents flex-wrap items-center gap-2">
           <div
             v-if="gs.hero.value"
-            class="flex items-center gap-1.5 bg-gray-800/80 border border-gray-700/50 rounded-lg px-3 py-1"
+            class="flex items-center gap-1.5 bg-gray-800/80 border border-gray-700/50 rounded-lg px-3 py-1 max-sm:px-1.5"
           >
-            <span class="text-xs text-gray-400">Stack</span>
+            <span class="text-xs text-gray-400 max-sm:hidden">Stack</span>
             <span
-              class="text-base font-bold font-mono tabular-nums min-w-[3.5rem] text-right"
+              class="text-base font-bold font-mono tabular-nums min-w-[3.5rem] text-right max-sm:hidden"
               :class="gs.hero.value.chips >= startingStack ? 'text-green-400' : 'text-red-400'"
             >
               {{ formatPot(gs.hero.value.chips) }}
             </span>
             <span
-              class="text-xs font-mono tabular-nums min-w-[3rem]"
+              class="text-xs font-mono tabular-nums min-w-[3rem] max-sm:min-w-0"
               :class="gs.hero.value.chips !== startingStack
                 ? (gs.hero.value.chips >= startingStack ? 'text-green-500/60' : 'text-red-500/60')
                 : 'invisible'"
@@ -1295,23 +1295,23 @@ if (import.meta.dev) {
               <span class="relative inline-block h-3.5 w-6 rounded-full transition-colors" :class="autoDeal ? 'bg-emerald-500' : 'bg-gray-600'">
                 <span class="absolute top-0.5 h-2.5 w-2.5 rounded-full bg-white transition-all" :class="autoDeal ? 'left-3' : 'left-0.5'" />
               </span>
-              Auto-deal
+              <span>Auto<span class="max-sm:sr-only">-deal</span></span>
             </button>
           </UTooltip>
 
           <UTooltip text="This session: hands, results, bankroll, milestones, export">
             <UButton variant="outline" color="neutral" size="sm" icon="i-lucide-clipboard-list" @click="panelDialog = 'session'">
-              Session
+              <span class="max-sm:sr-only">Session</span>
             </UButton>
           </UTooltip>
           <UTooltip text="Standard opening and re-raising ranges for your position">
             <UButton variant="outline" color="neutral" size="sm" icon="i-lucide-grid-3x3" @click="panelDialog = 'ranges'">
-              Ranges
+              <span class="max-sm:sr-only">Ranges</span>
             </UButton>
           </UTooltip>
           <NuxtLink to="/stats">
             <UButton variant="outline" color="neutral" size="sm" icon="i-lucide-bar-chart-2">
-              Stats
+              <span class="max-sm:sr-only">Stats</span>
             </UButton>
           </NuxtLink>
         </div>
@@ -1342,7 +1342,7 @@ if (import.meta.dev) {
         </div>
         <!-- w-full: the parent is items-start, so without an explicit width this
              column shrink-wraps below xl and the table collapses to ~315px. -->
-        <div class="w-full flex-1 min-w-0 space-y-3 pt-6 sm:pt-2 fit:flex fit:min-h-0 fit:flex-col fit:space-y-2 fit:pt-0!">
+        <div class="w-full flex-1 min-w-0 space-y-3 pt-2 fit:flex fit:min-h-0 fit:flex-col fit:space-y-2 fit:pt-0!">
           <!-- In a window that fits, the table takes the height left over and is
                sized by whichever of width and height runs out first (16:10).
                The padding is room for the seats that hang over the rail. -->

@@ -539,7 +539,7 @@ function isInRange(hands: string[]): boolean {
               </span>
             </div>
             <div class="text-[0.55rem] text-gray-400 mt-1">
-              Est. future value: ~${{ impliedOdds.futureValue }} over {{ impliedOdds.streetsLeft }} street{{ impliedOdds.streetsLeft > 1 ? 's' : '' }} · {{ impliedOdds.impliedRatio }}:1
+              Est. future value: ~{{ fmt(impliedOdds.futureValue) }} over {{ impliedOdds.streetsLeft }} street{{ impliedOdds.streetsLeft > 1 ? 's' : '' }} · {{ impliedOdds.impliedRatio }}:1
             </div>
           </div>
 
