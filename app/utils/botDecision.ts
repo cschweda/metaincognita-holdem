@@ -20,6 +20,7 @@ import { chenScore, chenPlusScore, bestHand, detectDraws, type DrawInfo } from '
 import { handRankIndex, handPercentile, handCategory, holeCardsToNotation, type HandCategory } from './ranges'
 import type { Rng } from './rng'
 import type { TableReads } from './tableReads'
+import { studiedAction } from './studiedPlay'
 import config from '../../holdem.config'
 
 // Strategy constants — single source of truth in holdem.config.ts (see the
@@ -295,6 +296,13 @@ export interface DecisionContext {
    * can be won by an all-in player. Absent means unknown.
    */
   livePotShare?: number
+  /**
+   * Share of this bot's decisions made as the coach would make them (see
+   * studiedPlay.ts). Set at the higher career stakes; absent or 0 elsewhere.
+   */
+  studiedShare?: number
+  /** Players dealt in, for studied play (every hand is worth more at a short table). Absent means full. */
+  tablePlayers?: number
 }
 
 export interface BotAction {
@@ -398,13 +406,16 @@ function decideInChips(profile: BotProfile, ctx: DecisionContext, consistency?: 
 
   const rand = rng()
 
+  // ─── Studied play: the coach's line for a share of decisions ─
+  const studied = ctx.studiedShare && rng() < ctx.studiedShare ? studiedAction(ctx) : null
+
   // ─── Preflop ───────────────────────────────────────────────
   if (street === 'preflop') {
-    return decidePreflopAction(adaptedProfile, ctx, rand)
+    return studied ?? decidePreflopAction(adaptedProfile, ctx, rand)
   }
 
   // ─── Postflop ──────────────────────────────────────────────
-  const action = decidePostflopAction(adaptedProfile, ctx, rand, heroProfile)
+  const action = studied ?? decidePostflopAction(adaptedProfile, ctx, rand, heroProfile)
   // A dry side pot: a player is all-in and there is nothing, or next to
   // nothing, to win from the players who still have chips. A bluff there
   // wins no chips; it only folds out the hands that would have beaten the

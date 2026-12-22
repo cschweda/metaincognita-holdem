@@ -424,6 +424,9 @@ const engine = useGameEngine({
         streetHistory: streetContext?.streetHistory as any,
         tableDynamics: streetContext?.tableDynamics,
         tableReads: streetContext?.tableReads,
+        // Higher career stakes play closer to the coach; practice tables never do
+        studiedShare: careerMode.value ? config.career.studied[settings.value?.stakeLevel ?? 1] ?? 0 : 0,
+        tablePlayers: gs.playerStates.value.filter(o => !o.eliminated).length,
       },
       consistency,
       heroProfile,
