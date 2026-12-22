@@ -80,7 +80,7 @@ A browser-based No-Limit Texas Hold'em cash-game simulator with 27 heuristic bot
 ### Career Mode
 - **Persistent bankroll** -- start with $150 at Micro; every session's result banks into your career
 - **Six-tier ladder** -- lineups toughen as you climb: fictional fish at Micro, leaky pros mid-stakes, the elite (Pvey, Ceese, Twan) at Nosebleed. From Medium up the bots also make the coach's play for a growing share of their decisions (8% to 30%), so each stake is harder than the last ([measured](#audit-log))
-- **Real bankroll rules** -- move up with 10 buy-ins of the next stake (and 100 hands at your tier), forced down under 2 buy-ins, career over if you can't cover a Micro buy-in
+- **Real bankroll rules** -- move up with 5 buy-ins of the next stake (and 100 hands at your tier), forced down under 2 buy-ins, career over if you can't cover a Micro buy-in
 - **Run history** -- busted and retired careers archive to a hall of fame (peak bankroll, peak tier, hands)
 - **Locked tables** -- a career session is six-handed at 100bb with five opponents drawn from the tier's roster, Hero POV commentary and Nemesis on. Movement is evaluated only when a session ends; reloading mid-session refunds the buy-in
 - All pacing numbers in `holdem.config.ts` → `career`
@@ -1785,6 +1785,8 @@ Scope: Round 16's ninth finding, that the career stops getting harder after the 
 48 seeds × 5,000 hands for the solid hero (standard errors 2.7 to 3.8), 24 and 28 seeds for the coach (3.1 to 5.2). `yarn probe:career` reproduces them. At a Nosebleed table none of fourteen scripted lines (the nine exploit lines, small bets, river and flop shoves, limping) makes money.
 
 Checked: with the share at zero every decision and every random draw is the same as before; a studied bot never sees a card its street does not show; its plays are legal in the table's own chips at every stake. The Career page says why the higher stakes are harder.
+
+Follow-up (December 2026): promotion now takes 5 buy-ins of the next stake instead of 10. In a simple bankroll simulation using the win rates above (3,000 careers, up to 30,000 hands each), a hero who follows the coach reaches Nosebleed in a median of about 13,000 hands instead of 24,000, and goes broke about as often (17% against 16%). A solid hero gets there in 42% of careers instead of 3%, and goes broke in 38% instead of 30%.
 
 New suite: `studied-play` (7). Suite: 79 → 80 files, 1,811 → 1,818 tests.
 
