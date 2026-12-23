@@ -15,7 +15,7 @@
          WCAG 2.5.3 Label in Name — "Meta Incognita" would break on the space. -->
 <template>
   <a
-    href="https://metaincognita.com"
+    href="https://metaincognita.com/#casino-table-games"
     aria-label="METAINCOGNITA — exit the simulator, back to all the games"
     data-test="hub-link"
     class="flex items-center gap-1.5 rounded border border-amber-500/30 bg-amber-500/5 px-2 py-0.5 text-amber-400 transition-colors hover:border-amber-400/60 hover:bg-amber-500/10 hover:text-amber-300 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-amber-400/70"
