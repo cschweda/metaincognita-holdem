@@ -26,6 +26,7 @@ import { createRouter, createMemoryHistory } from 'vue-router'
 import { readFileSync, readdirSync } from 'node:fs'
 import { join } from 'node:path'
 import AppHubLink from '../app/components/AppHubLink.vue'
+import SoundSwitches from '../app/components/SoundSwitches.vue'
 import DefaultLayout from '../app/layouts/default.vue'
 import App from '../app/app.vue'
 
@@ -66,7 +67,7 @@ async function mountLayoutAt(path: string) {
     // Nuxt auto-imports components from app/components; vitest does not, so the
     // REAL AppHubLink is registered here (never a stub — it is the thing under
     // test).
-    global: { stubs, plugins: [router], components: { AppHubLink } },
+    global: { stubs, plugins: [router], components: { AppHubLink, SoundSwitches } },
     slots: { default: '<div>page</div>' },
   })
 }
