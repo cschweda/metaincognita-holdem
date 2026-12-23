@@ -29,7 +29,7 @@ import AppHubLink from '../app/components/AppHubLink.vue'
 import DefaultLayout from '../app/layouts/default.vue'
 import App from '../app/app.vue'
 
-const HUB_URL = 'https://metaincognita.com'
+const HUB_URL = 'https://metaincognita.com/#casino-table-games'
 const WORDMARK = 'METAINCOGNITA'
 
 /** Every real route in app/pages. The bar must be on all of them. */
