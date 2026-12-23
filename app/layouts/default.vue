@@ -1,3 +1,22 @@
+<script setup lang="ts">
+import { onBeforeUnmount, onMounted, watch } from 'vue'
+import { useRoute } from 'vue-router'
+import { initCasinoAudio, setOnFloor } from '~/utils/casinoAudio'
+
+const route = useRoute()
+
+// The casino crowd is heard where poker is played: the table (which is the
+// home page) and Hand Replay. The career, statistics and reading pages are quiet.
+const FLOOR_PAGES = ['/', '/replay']
+let undoAudio = (): void => {}
+onMounted(() => { undoAudio = initCasinoAudio() })
+watch(() => route.path, path => setOnFloor(FLOOR_PAGES.includes(path.replace(/(.)\/$/, '$1'))), { immediate: true })
+onBeforeUnmount(() => {
+  setOnFloor(false)
+  undoAudio()
+})
+</script>
+
 <template>
   <!--
     The app shell. This repo had no layout at all — `app.vue` mounted `<NuxtPage>`
@@ -32,6 +51,9 @@
         sr-only, not hidden — the app's name stays in the accessibility tree.
       -->
       <span class="text-xs text-gray-400 max-sm:sr-only">Hold'em Simulator</span>
+
+      <!-- Both sound switches, on every page. Icons only on a phone. -->
+      <SoundSwitches class="ml-auto" />
     </nav>
 
     <!--

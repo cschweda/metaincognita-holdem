@@ -35,6 +35,7 @@ import { blendProfiles } from '~/utils/heroModel'
 import { shuffle } from '~/utils/shuffle'
 import { isPro as isProBot } from '~/utils/botDescriptions'
 import { useTableCoach } from '~/composables/useTableCoach'
+import { useTableSound } from '~/composables/useTableSound'
 import { CHIP_FORMAT_KEY, formatChips, signedMoney, type ChipUnit } from '~/utils/chipFormat'
 import { cleanHeroName, uniqueSeatNames } from '~/utils/seatNames'
 import type { CoachAction } from '~/utils/coach'
@@ -436,6 +437,8 @@ const engine = useGameEngine({
   onHeroActivity: () => onHeroActivity(),
   studyMode: () => !!settings.value?.studyMode,
 })
+
+useTableSound({ gs, atTable: () => phase.value === 'table', heroNet: () => heroHandNet.value, bb: () => bb.value })
 
 const commentary = useCommentary({ ...gs, positions, bb })
 
