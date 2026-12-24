@@ -22,8 +22,10 @@ export interface LoopHandle {
 
 const KEYS: Record<SoundSwitch, string> = { game: 'casino-game-sound', floor: 'casino-floor-sound' }
 // Loud, like standing at the table; one limiter keeps it from distorting.
-const GAME_GAIN = 3.4
-const FLOOR_GAIN = 0.7
+// The game sits a little above the crowd, as it does when you stand at the table:
+// every game sound below was measured against the recording at these two levels.
+const GAME_GAIN = 4.5
+const FLOOR_GAIN = 0.55
 const CROWD_URL = '/audio/casino-floor.m4a'
 
 let ctx: AudioContext | null = null
@@ -232,16 +234,16 @@ function drop(kind: Piece, vol: number, delay = 0): void {
 // ── Cues ────────────────────────────────────────────────────────────────────
 const slide = (delay = 0): void => noise(0.11, 0.3, 'bandpass', 3800, 0.7, delay, 1500)
 const snap = (delay = 0): void => {
-  noise(0.035, 0.42, 'highpass', 2400, 0.7, delay)
+  noise(0.035, 0.56, 'highpass', 2400, 0.7, delay)
   tone(170, 0.05, 0.12, 'sine', delay)
 }
 /** `n` counts things: cards dealt, chips moved, coins paid, dice thrown. */
 const CUES: Record<Cue, (n: number) => void> = {
   button: () => {
-    noise(0.03, 0.22, 'bandpass', 1900, 3)
-    tone(320, 0.05, 0.08, 'triangle')
+    noise(0.035, 0.9, 'bandpass', 1900, 2)
+    tone(320, 0.07, 0.34, 'triangle')
   },
-  chip: () => drop('chip', 0.24),
+  chip: () => drop('chip', 0.36),
   chips: (n) => {
     for (let i = 0; i < Math.min(14, Math.max(3, n)); i++) drop('chip', 0.14 + Math.random() * 0.1, i * 0.045 + Math.random() * 0.02)
   },
@@ -265,21 +267,24 @@ const CUES: Record<Cue, (n: number) => void> = {
       })
     }
   },
-  click: () => noise(0.02, 0.3, 'bandpass', 3000, 6),
+  click: () => {
+    noise(0.03, 1.2, 'bandpass', 3000, 2)
+    tone(1500, 0.045, 0.3, 'triangle')
+  },
   pin: () => {
     const f = 1900 + Math.random() * 1500
-    tone(f, 0.09, 0.09)
-    tone(f * 2.7, 0.05, 0.05)
-    noise(0.012, 0.16, 'highpass', 4000)
+    tone(f, 0.09, 0.14)
+    tone(f * 2.7, 0.05, 0.075)
+    noise(0.012, 0.24, 'highpass', 4000)
   },
   launch: () => {
-    noise(0.16, 0.24, 'lowpass', 500, 1, 0, 1600)
-    tone(130, 0.18, 0.14, 'sawtooth', 0, 420)
+    noise(0.35, 0.45, 'lowpass', 500, 1, 0, 1600)
+    tone(130, 0.38, 0.24, 'sawtooth', 0, 420)
   },
   drop: () => {
-    noise(0.05, 0.36, 'bandpass', 1500, 3)
-    tone(240, 0.1, 0.2, 'sine', 0, 130)
-    noise(0.03, 0.2, 'bandpass', 2100, 3, 0.09)
+    noise(0.05, 0.7, 'bandpass', 1500, 3)
+    tone(240, 0.14, 0.42, 'sine', 0, 130)
+    noise(0.03, 0.4, 'bandpass', 2100, 3, 0.09)
   },
   coins: (n) => {
     const count = Math.min(70, Math.max(1, Math.round(n)))
@@ -300,12 +305,12 @@ const CUES: Record<Cue, (n: number) => void> = {
     noise(0.7, 0.14, 'highpass', 5000, 0.8, 1.5)
   },
   lose: () => {
-    tone(233, 0.22, 0.13, 'triangle')
-    tone(175, 0.4, 0.13, 'triangle', 0.17)
+    tone(233, 0.22, 0.15, 'triangle')
+    tone(175, 0.4, 0.15, 'triangle', 0.17)
   },
   push: () => {
-    tone(440, 0.12, 0.1, 'triangle')
-    tone(440, 0.16, 0.1, 'triangle', 0.15)
+    tone(440, 0.12, 0.2, 'triangle')
+    tone(440, 0.16, 0.2, 'triangle', 0.15)
   },
   alert: () => {
     bell(880, 0.4, 0.1)
@@ -369,7 +374,7 @@ export function startLoop(kind: Loop): LoopHandle {
       band.frequency.setTargetAtTime(500 + 1100 * v, t, 0.1)
       passing.frequency.setTargetAtTime(0.5 + 1.7 * v, t, 0.1)
       rumble.frequency.setTargetAtTime(60 + 45 * v, t, 0.1)
-      out.gain.setTargetAtTime(0.35 + 0.65 * v, t, 0.08)
+      out.gain.setTargetAtTime(0.5 + 0.3 * v, t, 0.08)
     }
   } else if (kind === 'engine') {
     band.frequency.value = 400
@@ -381,17 +386,18 @@ export function startLoop(kind: Loop): LoopHandle {
       low.frequency.setTargetAtTime(70 * 4 ** v, t, 0.08)
       high.frequency.setTargetAtTime(140 * 5 ** v, t, 0.08)
       band.frequency.setTargetAtTime(400 + 2600 * v, t, 0.1)
-      out.gain.setTargetAtTime(0.5 + 0.5 * v, t, 0.1)
+      // even: the climbing pitch makes it louder to the ear on its own
+      out.gain.setTargetAtTime(0.54, t, 0.1)
     }
   } else {
     band.frequency.value = 2200
     band.Q.value = 3
-    rushVol.gain.value = 0.05
-    const ratchet = osc('square', 27, 0.09, rushVol.gain)
-    osc('triangle', 120, 0.03)
+    rushVol.gain.value = 0.07
+    const ratchet = osc('square', 27, 0.126, rushVol.gain)
+    osc('triangle', 120, 0.042)
     apply = (v, t) => {
       ratchet.frequency.setTargetAtTime(8 + 24 * v, t, 0.05)
-      out.gain.setTargetAtTime(0.4 + 0.6 * v, t, 0.05)
+      out.gain.setTargetAtTime(0.65 + 0.35 * v, t, 0.05)
     }
   }
   apply(1, c.currentTime)
