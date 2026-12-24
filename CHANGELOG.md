@@ -7,6 +7,11 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+### Changed
+
+- Game sounds are a little louder than the casino crowd, as they are when you stand at the table. The quieter ones (chips, clicks, buttons) no longer get lost in it.
+
+
 ### Added
 - **Sound, with two switches in the top bar** (`app/utils/casinoAudio.ts`, `app/composables/useTableSound.ts`, `app/components/SoundSwitches.vue`, `public/audio/`). Game sounds: the shuffle and deal, blinds, calls, bets and raises, a knock for a check, the board cards, a bell on your turn, the pot being pushed, and a tune for your own net result. Casino crowd: a recorded casino floor behind the table page and Hand Replay. Both start on, each has its own switch on every page, and the choice is remembered. After you fold only raises, board cards and the pot are heard.
 - **Hand review** (`app/pages/replay-hand.vue`, `app/utils/handReview.ts`, `app/components/MiniCards.vue`). The Hand Replay page now opens on the current session's hands: a plain-words title per hand, filters with counts (played, won, lost, showdowns, big pots, coach differed, starred), stars, and a street-by-street breakdown with the pot going into each street, every action, the coach's note where it differed, and who showed what. Any hand replays on the table; Prev/Next walk the filtered list. The PokerStars paste is the second tab. A **Review hand** link sits beside Deal Next Hand at the table.
