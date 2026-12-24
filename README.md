@@ -22,8 +22,13 @@ A browser-based No-Limit Texas Hold'em cash-game simulator with 27 heuristic bot
 - **One hand.** `dealNewHand` builds and Fisher-Yates-shuffles a deck with `Math.random`, deals two cards to each seat, burns and deals the whole board up front, and moves the button. `postBlindsAndStartBetting` posts the blinds, then `runBettingRound` walks the seats until nobody is left to act: a bot waits a random "thinking" delay and decides; the hero's turn stops the loop until you click or press a key. Every action goes through `applyEngineAction` in `app/utils/bettingEngine.ts`, which clamps raises to the legal minimum and to the stack. When a street starts, `startBettingRound` decides who has to act: nobody, if at most one player has chips left and owes nothing to an all-in. `advanceStreet` reveals the next street, or runs the board out when at most one player still has chips. At hand end the last player standing takes the pot; otherwise `calculateSidePots` and `awardPots` (`app/utils/sidePots.ts`) split it by each player's total investment over the five-card board, with every chip that went in (folded players' included) paid out. Bot tilt, your hero model and the hand record are updated, and you click **Deal Next Hand**. A bot that is out of chips is marked eliminated: from the next deal its seat gets no cards, no blind and no button, and position labels are laid out for the players still in.
 - **One bot decision.** `index.vue` takes the seat's configured stats, applies tilt (`applyTilt`), looks up the persona's consistency by the seat's preset, and builds a read on you (the session window, blended with the Nemesis book and scaled by that bot's familiarity when Nemesis is on), which it passes only while you are still in the hand. It passes those plus the bot's own two cards, the street-visible board, pot, bet to call, stack, seat label, whether the bot acts last among the players who can still act, whether the bet it faces is yours, and table context to `decideBotAction()` in `app/utils/botDecision.ts`. That function re-slices the board to the current street, rolls for a misplay, applies hero adaptation and table flow to a copy of the profile, runs the preflop or postflop branch logic, and applies a stack-commitment rule to the result. It returns `fold`, `check`, `call` or `raise` with a raise-to amount. See [Preflop Decision Flow](#preflop-decision-flow) and [Postflop Decision Flow](#postflop-decision-flow).
 - **What is saved.** Only `localStorage`: the current session and its hands (`holdem-session-stats`), the career (`holdem-career-v1`), the Nemesis book (`holdem-nemesis-v1`), three commentary slider values, four table preferences (coach mode, chip unit, auto-deal, collapsed panel cards), and the debug-log switch. See [Persistence](#persistence).
-- **How it is checked.** `yarn test` runs 81 Vitest files (1,855 tests). Four of them are regression gates on bot strength: the [exploit probe](#exploit-probe-adversarial-validation) plays nine degenerate scripted strategies against a pro lineup and fails if any wins 10 bb/100 or more, the [composite probe](#composite-probe-round-8) measures single deviations from a solid baseline, the [style probe](#style-probe) fails if the bots' read of your style can be turned against them, and the [leak probe](#leak-probe-round-15) plays the shove lines at the tables the others never sat at: short-handed, unequal stacks, the depths in between. GitHub Actions runs `yarn test` on every pull request and on pushes to `main`.
+- **How it is checked.** `yarn test` runs 83 Vitest files (1,873 tests). Four of them are regression gates on bot strength: the [exploit probe](#exploit-probe-adversarial-validation) plays nine degenerate scripted strategies against a pro lineup and fails if any wins 10 bb/100 or more, the [composite probe](#composite-probe-round-8) measures single deviations from a solid baseline, the [style probe](#style-probe) fails if the bots' read of your style can be turned against them, and the [leak probe](#leak-probe-round-15) plays the shove lines at the tables the others never sat at: short-handed, unequal stacks, the depths in between. GitHub Actions runs `yarn test` on every pull request and on pushes to `main`.
 - **Debug log.** Off by default. `holdemLog('on')` in the browser console makes that browser print each decision and each finished hand; the live per-decision lines show only your own hole cards, and bot cards appear in the block printed after the hand ends. See [Debug Hand Log](#debug-hand-log-browser-console).
+
+### Sound
+- **Chips, cards and a casino around you** -- cards being shuffled and dealt, chips going in, a knock on the felt for a check, a bell when it is your turn, and a tune for how your own hand turned out. Behind it is the murmur of a busy casino floor
+- **Two switches in the top bar, on every page** -- one for the game, one for the crowd. Both start on and your choice is remembered. Browsers keep a page quiet until your first click or key press
+- After you fold, the bots finish quickly, so you hear only the raises, the new board cards and the pot being pushed. The crowd plays on the table page and in Hand Replay; the other pages are quiet
 
 ### Bot AI
 - **Card-aware decisions** -- bots evaluate their actual hole cards and the visible board, not random probabilities
@@ -75,7 +80,7 @@ A browser-based No-Limit Texas Hold'em cash-game simulator with 27 heuristic bot
 - **Position-aware commentary** -- Mon includes table position on interesting plays: "Degreanu folds Ah Qd from the cutoff facing a raise. Disciplined." Chorman reacts to questionable position plays: "From under the gun with THAT?" Street-aware — no outs/draws mentioned after the river.
 - **Three independent voice sliders** -- Mon Analysis (depth), Chorman Style (quips↔strategy), Chorman Frequency (every play → rare). Frequency slider gates ALL Chorman speech — turn it down to let Mon lead.
 - **Chorman strategic mode** -- slide "Chorman Style" toward strategy and he drops real poker analysis: outs math, bet-sizing reads, board danger alerts, equity calls. At 50%+, Chorman prefers Mon-banter and strategic observations over quips. Slide toward quips for pure comedy. Default 30% serious.
-- Text only, no audio
+- Text only: the commentators have no voices (the table's own [sounds](#sound) are separate)
 
 ### Career Mode
 - **Persistent bankroll** -- start with $150 at Micro; every session's result banks into your career
@@ -130,7 +135,7 @@ Everything the reviews and audits through Round 20 (December 2026) found is fixe
 - [Getting Started](#getting-started)
 - [Project Structure](#project-structure)
 - [Configuration](#configuration)
-- [Test Suites](#test-suites) -- 1,855 tests across 81 files
+- [Test Suites](#test-suites) -- 1,873 tests across 83 files
 - [Poker Glossary](#poker-glossary)
 - [Security](#security) -- red/blue audit log
   - [Architecture & Threat Model](#architecture--threat-model) · [Audit Log](#audit-log) · [Security Headers](#security-headers) · [Accepted Risks](#accepted-risks)
@@ -376,6 +381,7 @@ The app is fully local — no accounts, no cloud, no serverless functions. Every
 | `holdem-coach-mode` | `composables/useTableCoach.ts` | `before`, `after` or `off` |
 | `holdem-chip-unit`, `holdem-auto-deal` | `pages/index.vue` | Table switches: dollars or big blinds, and auto-deal |
 | `holdem-starred-hands` | `pages/replay-hand.vue` | Hands starred on the review page, as `session:hand` strings (anything else in the key is dropped on read) |
+| `casino-game-sound`, `casino-floor-sound` | `utils/casinoAudio.ts` | The two sound switches: `1` on, `0` off |
 | `holdem-panel-v1` | `components/PanelCard.vue` | Which side-panel cards are collapsed |
 
 - Nothing mid-hand is saved: a reload returns you to the setup screen, and a career session in progress is refunded
@@ -419,7 +425,7 @@ The breakdown is built from the same PokerStars text the export writes, read bac
 
 ### Live Text Commentary
 
-**Note: this is text commentary, not audio.** Lines appear in a scrolling panel to the left of the table -- there is no voice synthesis, no audio, and no sound. Think of it as reading a live transcript of a poker broadcast, not listening to one.
+**Note: this is text commentary, not speech.** Lines appear in a scrolling panel to the left of the table -- there is no voice synthesis, and nobody speaks. Think of it as reading a live transcript of a poker broadcast, not listening to one.
 
 If you've ever watched the World Series of Poker on ESPN, you know the magic of Lon McEachern and Norman Chad calling the action. Lon delivers the smooth play-by-play -- who raised, who folded, what hit the board. Norman provides the color commentary -- the jokes, the self-deprecating humor, the ex-wife references, the absurd analogies. Together they turned poker broadcasts into appointment television. This feature is a text-based love letter to that experience -- you read the banter as the hand plays out, line by line, in real time.
 
@@ -1265,7 +1271,7 @@ Bot behavior is checked at several levels:
 | Runtime for build/tests | Node 22 (`.nvmrc` pins 22.23.4; CI uses Node 22) |
 | Web deploy | Netlify (static SPA, `netlify.toml`) |
 | Analytics | Plausible (cookieless page views only) |
-| Testing | Vitest (1,855 tests across 81 files) |
+| Testing | Vitest (1,873 tests across 83 files) |
 | CI | GitHub Actions: `yarn test` on pull requests and pushes to `main` |
 
 ## Bot Simulation Script
@@ -1385,7 +1391,7 @@ yarn dev
 # The README screenshots are /, /?quickstart&demo=30&seed=11&stop=flop and
 # /?quickstart&demo=12&seed=9&commentary=tv&stop=turn at 1600x1000.
 
-# Run tests (81 files, 1,855 tests; includes the probe gates and the coach gate)
+# Run tests (83 files, 1,873 tests; includes the probe gates and the coach gate)
 yarn test
 
 # Type-check
@@ -1410,7 +1416,7 @@ metaincognita-holdem/
 │   ├── app.vue                    # Root: NuxtLayout + NuxtPage with keep-alive for the game page
 │   ├── assets/css/main.css        # Tailwind + Nuxt UI imports, CSS variables
 │   ├── layouts/
-│   │   └── default.vue            # App shell: slim top bar with the hub exit, on every route
+│   │   └── default.vue            # App shell: slim top bar with the hub exit and the sound switches, on every route
 │   ├── components/
 │   │   ├── AppHubLink.vue         # METAINCOGNITA wordmark linking back to the hub
 │   │   ├── BetControls.vue        # Sizing row (presets, coach size, stepper, slider, exact amount) over fold / call / raise
@@ -1429,6 +1435,7 @@ metaincognita-holdem/
 │   │   ├── PokerTable.vue         # Felt table: polar seat layout, bets and dealer button on the felt, size container
 │   │   ├── PositionBadge.vue      # D/SB/BB/UTG/CO/MP position badges
 │   │   ├── SetupScreen.vue        # Game config, bot roster, pro count, Nemesis and study toggles
+│   │   ├── SoundSwitches.vue      # The two sound switches: the game and the casino crowd
 │   │   └── StatsPanel.vue         # Side panel: result, coach, numbers, opponent, hand log; dialogs for the breakdown, session and ranges
 │   ├── composables/
 │   │   ├── useCommentary.ts       # Dual-stream commentary engine (Hero POV + TV Broadcast)
@@ -1436,6 +1443,7 @@ metaincognita-holdem/
 │   │   ├── useGameState.ts        # Reactive game state (players, pot, street, community)
 │   │   ├── useSessionStats.ts     # Session tracking, export, guarded localStorage writes
 │   │   ├── useTableCoach.ts       # Hand analysis, opponent reads, focus opponent, advice and decision reviews for the table page
+│   │   ├── useTableSound.ts       # Watches the table and plays the matching sound
 │   │   └── useStatsData.ts        # Loads the stored session's hands for the stats UI
 │   ├── pages/
 │   │   ├── analysis.vue           # In-browser 3,000-hand bot simulation report
@@ -1454,6 +1462,7 @@ metaincognita-holdem/
 │       ├── botConfig.ts           # Persona/preset → bot strategy mapping; what hand records keep about a bot; /replay opponent lookup
 │       ├── botDecision.ts         # Bot decision engine, hand strength, board texture, tilt, stat simulators
 │       ├── botDescriptions.ts     # Bot playstyle descriptions and auto-naming for UI
+│       ├── casinoAudio.ts         # The sound kit shared by the Metaincognita casino apps (keep identical in all of them)
 │       ├── cardParser.ts          # Parse display-format card strings back into Card objects
 │       ├── cards.ts               # Card types, suit symbols, pip layouts
 │       ├── studiedPlay.ts         # The coach's play for a bot, at the higher career stakes
@@ -1487,7 +1496,7 @@ metaincognita-holdem/
 │       ├── simulateBrowser.ts     # Browser-side bot-vs-bot simulation engine
 │       ├── tableReads.ts          # Rolling-window table reads (passive, showdown-heavy)
 │       └── thinkingInsight.ts     # Gate for the bot-thinking pill
-├── public/                        # og-image (png + svg), screenshots, sample-hands.txt
+├── public/                        # og-image (png + svg), screenshots, sample-hands.txt, audio/ (the casino crowd and its credits)
 ├── docs/                          # Original design document and planning notes
 ├── .github/
 │   └── workflows/ci.yml           # CI: yarn test (unit suites + both probe gates)
@@ -1499,7 +1508,7 @@ metaincognita-holdem/
 │   ├── exploit-probe.ts           # Adversarial hero strategies vs pros — reports EV in bb/100
 │   ├── simulate.ts                # Headless bot-vs-bot simulation with stats
 │   └── style-probe.ts             # Hero styles with the bots' style read off and on — measures the adaptation
-├── tests/                         # 81 Vitest files (1,855 tests) + vitest.setup.ts
+├── tests/                         # 83 Vitest files (1,873 tests) + vitest.setup.ts
 ├── holdem.config.ts               # Game parameters: stakes, personas, strategy constants, career, nemesis, tilt
 ├── nuxt.config.ts                 # Nuxt 4 config — head meta, Plausible snippet, icon client-bundle
 ├── netlify.toml                   # Static deploy config — SPA redirect + security headers
@@ -1541,7 +1550,7 @@ All data lives in the browser. There is no backend, no database, no serverless f
 
 ## Test Suites
 
-Run all tests: `yarn test` (1,855 tests in 81 files). `tests/composite-probe.test.ts` accounts for 19 of them; without it the suite is 1,836 tests in 80 files.
+Run all tests: `yarn test` (1,873 tests in 83 files). `tests/composite-probe.test.ts` accounts for 19 of them; without it the suite is 1,854 tests in 82 files.
 
 ### Phase 1 -- Seats (`phase1-seats.test.ts`)
 - Position labels correct for all table sizes: heads-up (2) through full ring (8)
@@ -1650,6 +1659,9 @@ A hero who follows the coach must win against the bots (more than +10 bb/100 ove
 
 ### Hand review (`hand-review.test.ts`)
 43 tests. Titles for every way a hand ends (a split is never "won the pot"; no minus signs or NaN in an amount). The breakdown: streets in order, the pot going into each, a raise adding only the difference, blinds, players left, the uncalled bet returned, chips conserved for every fixture, and the same total as the export. Filters keep what their names say. The stored session and the stars are never trusted: wrong shapes, damaged hands and hostile strings are dropped or survive without a throw.
+
+### Sound (`table-sound.test.ts`, `casino-audio.test.ts`)
+18 tests. Both switches start on, move separately and are remembered; they are on every page, and the crowd is heard only at the table and in Hand Replay. With the real betting engine dealing: which cue each action, street and result plays, no bell when a pre-chosen action answers the turn, only raises and the board after the visitor folds, and silence while another page is on screen.
 
 ### Studied play (`studied-play.test.ts`)
 7 tests. Off means off (same decision, same random stream); no hidden card reaches a studied bot; legal plays in the table's chips at every stake; the shares never fall as the stakes rise; only a career table passes one; and a solid player does worse at Nosebleed with it than without.

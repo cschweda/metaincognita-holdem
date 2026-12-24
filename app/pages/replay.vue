@@ -19,6 +19,7 @@ import { replayOpponent } from '~/utils/botConfig'
 import type { PlayerHand } from '~/composables/useSessionStats'
 import { useGameState } from '~/composables/useGameState'
 import { useGameEngine } from '~/composables/useGameEngine'
+import { useTableSound } from '~/composables/useTableSound'
 import type { PlayerState } from '~/composables/useGameState'
 
 // ─── Route Query ──────────────────────────────────────────────
@@ -151,6 +152,13 @@ const engine = useGameEngine({
   },
   onEndHand: () => endHand(),
   botDelay: { min: 600, max: 1400, heroFoldedMin: 150, heroFoldedMax: 350 },
+})
+
+useTableSound({
+  gs,
+  atTable: () => replayPhase.value === 'playing' || replayPhase.value === 'finished',
+  heroNet: () => replayResult.value?.profit ?? 0,
+  bb: () => bb.value,
 })
 
 // ─── Bot profiles from original player names ──────────────────
