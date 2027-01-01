@@ -1,4 +1,5 @@
 <script setup lang="ts">
+import { money } from '~/utils/chipFormat'
 /**
  * Hand Analysis Modal — street-by-street breakdown of a completed hand.
  * Explains each action in context of player personas, board texture,
@@ -213,32 +214,32 @@ const streets = computed<StreetAnalysis[]>(() => {
     // Parse player actions
     const foldMatch = line.match(/^(.+?) folds$/)
     const checkMatch = line.match(/^(.+?) checks$/)
-    const callMatch = line.match(/^(.+?) calls \$(\d+)$/)
-    const raiseMatch = line.match(/^(.+?) raises to \$(\d+)$/)
-    const allInMatch = line.match(/^(.+?) goes ALL-IN \$(\d+)$/)
-    const sbMatch = line.match(/^(.+?): posts small blind \$(\d+)$/)
-    const bbMatch = line.match(/^(.+?): posts big blind \$(\d+)$/)
+    const callMatch = line.match(/^(.+?) calls \$([\d.]+)$/)
+    const raiseMatch = line.match(/^(.+?) raises to \$([\d.]+)$/)
+    const allInMatch = line.match(/^(.+?) goes ALL-IN \$([\d.]+)$/)
+    const sbMatch = line.match(/^(.+?): posts small blind \$([\d.]+)$/)
+    const bbMatch = line.match(/^(.+?): posts big blind \$([\d.]+)$/)
 
     if (foldMatch) {
       current.actions.push({ player: foldMatch[1], action: 'fold', raw: line })
     } else if (checkMatch) {
       current.actions.push({ player: checkMatch[1], action: 'check', raw: line })
     } else if (callMatch) {
-      const amt = parseInt(callMatch[2])
+      const amt = parseFloat(callMatch[2])
       runningPot += amt
       current.actions.push({ player: callMatch[1], action: 'call', amount: amt, raw: line })
     } else if (raiseMatch) {
-      const amt = parseInt(raiseMatch[2])
+      const amt = parseFloat(raiseMatch[2])
       runningPot += amt
       current.actions.push({ player: raiseMatch[1], action: 'raise', amount: amt, raw: line })
     } else if (allInMatch) {
-      const amt = parseInt(allInMatch[2])
+      const amt = parseFloat(allInMatch[2])
       runningPot += amt
       current.actions.push({ player: allInMatch[1], action: 'all-in', amount: amt, raw: line })
     } else if (sbMatch) {
-      runningPot += parseInt(sbMatch[2])
+      runningPot += parseFloat(sbMatch[2])
     } else if (bbMatch) {
-      runningPot += parseInt(bbMatch[2])
+      runningPot += parseFloat(bbMatch[2])
     }
   }
 
@@ -284,7 +285,7 @@ function explainAction(
     }
 
     if (act.action === 'raise' || act.action === 'all-in') {
-      const sizing = act.amount ? `$${act.amount}` : ''
+      const sizing = act.amount ? money(act.amount) : ''
       if (chen >= 12) return `${isHero ? 'You' : act.player} raised ${sizing} with a premium hand (Chen ${chen}). Standard value raise — building the pot with a top-tier holding.`
       if (chen >= 8) return `${isHero ? 'You' : act.player} raised ${sizing} (Chen ${chen}, Chen+ ${chenP}). ${persona && persona.aggression >= 1.3 ? `As an aggressive ${pType}, they raise a wide range for value and as bluffs to put pressure on opponents.` : 'Solid raise with a strong starting hand.'}`
       if (persona && persona.bluffFreq >= 0.18) return `${isHero ? 'You' : act.player} raised ${sizing} with a weaker hand (Chen ${chen}). ${isPro ? `As a ${pType}, ${act.player} frequently raises with air to put opponents in tough spots. This is a "light" raise — they don't need a premium to apply pressure.` : `${act.player} is aggressive (bluff freq ${(persona.bluffFreq * 100).toFixed(0)}%) and raises wide to steal pots preflop.`}`
@@ -331,7 +332,7 @@ function explainAction(
     }
 
     if (act.action === 'raise' || act.action === 'all-in') {
-      const sizing = act.amount ? `$${act.amount}` : ''
+      const sizing = act.amount ? money(act.amount) : ''
       if (handName.includes('Straight') || handName.includes('Flush') || handName.includes('Full') || handName.includes('Four')) {
         return `${isHero ? 'You' : act.player} raised ${sizing} for value with ${handName.toLowerCase()}! ${persona && persona.aggression >= 1.3 ? `${act.player} bets big with big hands — building the pot to extract maximum value.` : 'Strong value raise — getting money in with the best hand.'}`
       }
@@ -449,7 +450,7 @@ const playerSummaries = computed(() => {
             <div>
               <h2 class="text-lg font-bold">Hand #{{ hand.hand_number }} Analysis</h2>
               <div class="text-xs text-gray-500 mt-0.5">
-                {{ hand.hole_cards }} | {{ hand.position }} | Pot ${{ hand.pot_size }}
+                {{ hand.hole_cards }} | {{ hand.position }} | Pot {{ money(hand.pot_size) }}
                 <span :class="hand.result === 'won' ? 'text-green-400' : hand.result === 'lost' ? 'text-red-400' : 'text-gray-400'" class="ml-2 font-semibold uppercase">{{ hand.result }}</span>
               </div>
             </div>
@@ -506,7 +507,7 @@ const playerSummaries = computed(() => {
                 {{ street.name }}
               </div>
               <div v-if="street.board" class="font-mono text-white text-sm">{{ street.board }}</div>
-              <div class="text-xs text-gray-600">Pot: ${{ street.potAtStart }}</div>
+              <div class="text-xs text-gray-600">Pot: {{ money(street.potAtStart) }}</div>
             </div>
 
             <!-- Board texture (postflop only) -->

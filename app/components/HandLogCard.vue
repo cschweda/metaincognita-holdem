@@ -5,13 +5,15 @@
  */
 import { computed, nextTick, ref, watch } from 'vue'
 import { handLogView } from '~/utils/handLogView'
+import { useChipFormat } from '~/utils/chipFormat'
 
 const props = defineProps<{
   log: readonly string[]
   heroCards?: string   // display format, e.g. "10♦ Q♦"
 }>()
 
-const entries = computed(() => handLogView(props.log))
+const fmt = useChipFormat()
+const entries = computed(() => handLogView(props.log, fmt))
 const scroller = ref<HTMLElement | null>(null)
 
 watch(() => entries.value.length, () => {

@@ -60,7 +60,7 @@ describe('a split pot is read from the hands, not from the amounts', () => {
     expect(page).not.toMatch(/maxAward/)
     // Each player paid is marked and shown their own part, not the whole pot
     expect(page).toMatch(/won: handAwards\.value\[p\.id\]/)
-    expect(src('app/components/StatsPanel.vue')).toMatch(/\+\$\{\{ sp\.won \?\? winAmount \?\? 0 \}\}/)
+    expect(src('app/components/StatsPanel.vue')).toMatch(/\+\{\{ fmt\(sp\.won \?\? winAmount \?\? 0\) \}\}/)
     expect(src('app/components/StatsPanel.vue')).toMatch(/heroWon \? \(heroSplit \? 'SPLIT POT' : \(heroNetProfit \?\? 0\) < 0 \? 'YOU WON A POT' : 'YOU WIN'\)/)
     // The replay page: the hero's share, not the whole pot
     expect(src('app/pages/replay.vue')).toMatch(/heroAward = awards\.get\(0\) \?\? 0/)

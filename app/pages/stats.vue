@@ -1,4 +1,5 @@
 <script setup lang="ts">
+import { money } from '~/utils/chipFormat'
 /**
  * Stats dashboard — loads session data from localStorage.
  * Data loading, computed stats, and CRUD operations are in useStatsData composable.
@@ -207,7 +208,7 @@ const profitTrendClass = computed(() => {
             </div>
             <div class="bg-gray-900/60 border border-gray-800/60 rounded-xl p-4">
               <div class="text-[0.65rem] text-gray-500 uppercase tracking-wider mb-2">Avg Pot</div>
-              <div class="text-2xl font-bold font-mono text-white">${{ Math.round(lifetimeStats.avgPot) }}</div>
+              <div class="text-2xl font-bold font-mono text-white">{{ money(Math.round(lifetimeStats.avgPot * 100) / 100) }}</div>
             </div>
           </div>
 
@@ -631,7 +632,7 @@ const profitTrendClass = computed(() => {
               </span>
             </div>
             <span class="text-xs text-gray-500">
-              Pot: <span class="text-yellow-400 font-mono">${{ selectedHand.pot_size }}</span>
+              Pot: <span class="text-yellow-400 font-mono">{{ money(selectedHand.pot_size) }}</span>
               &middot; {{ selectedHand.position }}
             </span>
           </div>

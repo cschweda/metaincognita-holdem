@@ -7,9 +7,14 @@
  * table, the bet controls and the side panel; below either, the page stacks
  * and scrolls as before.
  */
-@custom-variant fit (@media (min-width: 80rem) and (min-height: 43rem));
+@custom-variant fit (@media (min-width: 80rem) and (min-height: 39.5rem));
 /* `short:` — a fitting window with little height to spare: secondary detail gives way. */
-@custom-variant short (@media (min-width: 80rem) and (min-height: 43rem) and (max-height: 54rem));
+@custom-variant short (@media (min-width: 80rem) and (min-height: 39.5rem) and (max-height: 54rem));
+/* `tight:` — the shortest fitting windows (a 1366 x 768 laptop leaves about 650px): smaller controls, no footer. */
+@custom-variant tight (@media (min-width: 80rem) and (min-height: 39.5rem) and (max-height: 43rem));
+
+/* `phone-short:` — a phone held upright with the browser's bars showing: one row of sizes, no slider. */
+@custom-variant phone-short (@media (max-width: 39.99rem) and (max-height: 46rem));
 
 /*
  * Hold'em Simulator — Global Styles

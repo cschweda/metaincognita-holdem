@@ -86,6 +86,7 @@ export const lonBoardByTexture = {
 // Legacy reference — picks from generic pool (used by resetLonPools)
 export const lonBoardAnalysis = lonBoardByTexture.generic
 
+import { formatChips } from './chipFormat'
 import type { Card } from './cards'
 
 /**
@@ -1137,27 +1138,27 @@ export function lonChipObservation(
   // Chip leader observation
   if (leader.chips > avgStack * 1.8) {
     const leaderBBs = Math.round(leader.chips / bb)
-    obs.push(`${leader.isHero ? 'Hero' : leader.name} is the chip leader with $${leader.chips} — ${leaderBBs} big blinds. That stack gives them leverage over the entire table.`)
-    obs.push(`${leader.isHero ? 'Hero' : leader.name} is sitting on $${leader.chips}, well ahead of the field. A big stack can apply pressure that smaller stacks simply can't absorb.`)
-    obs.push(`The big stack belongs to ${leader.isHero ? 'Hero' : leader.name} at $${leader.chips}. When you have chips, you have options.`)
+    obs.push(`${leader.isHero ? 'Hero' : leader.name} is the chip leader with ${formatChips(leader.chips)} — ${leaderBBs} big blinds. That stack gives them leverage over the entire table.`)
+    obs.push(`${leader.isHero ? 'Hero' : leader.name} is sitting on ${formatChips(leader.chips)}, well ahead of the field. A big stack can apply pressure that smaller stacks simply can't absorb.`)
+    obs.push(`The big stack belongs to ${leader.isHero ? 'Hero' : leader.name} at ${formatChips(leader.chips)}. When you have chips, you have options.`)
   }
 
   // Short stack danger
   if (shortest.chips < bb * 10) {
     const shortBBs = Math.round(shortest.chips / bb)
-    obs.push(`${shortest.isHero ? 'Hero' : shortest.name} is down to $${shortest.chips} — only ${shortBBs} big blinds. Push-or-fold territory.`)
-    obs.push(`${shortest.isHero ? 'Hero' : shortest.name} is getting short at $${shortest.chips}. The blinds are going to eat that stack alive if they don't find a hand soon.`)
-    obs.push(`Short stack alert: ${shortest.isHero ? 'Hero' : shortest.name} with just $${shortest.chips}. Every decision is critical now.`)
+    obs.push(`${shortest.isHero ? 'Hero' : shortest.name} is down to ${formatChips(shortest.chips)} — only ${shortBBs} big blinds. Push-or-fold territory.`)
+    obs.push(`${shortest.isHero ? 'Hero' : shortest.name} is getting short at ${formatChips(shortest.chips)}. The blinds are going to eat that stack alive if they don't find a hand soon.`)
+    obs.push(`Short stack alert: ${shortest.isHero ? 'Hero' : shortest.name} with just ${formatChips(shortest.chips)}. Every decision is critical now.`)
   }
 
   // Hero-specific
   if (hero) {
     const heroBBs = Math.round(hero.chips / bb)
     if (hero.chips > avgStack * 1.5 && hero !== leader) {
-      obs.push(`Hero is sitting comfortably with $${hero.chips} — above the table average. Good position to be selective.`)
+      obs.push(`Hero is sitting comfortably with ${formatChips(hero.chips)} — above the table average. Good position to be selective.`)
     } else if (hero.chips < avgStack * 0.6 && hero.chips > bb * 15) {
-      obs.push(`Hero's stack has dipped to $${hero.chips}. Below average now — time to look for spots to rebuild.`)
-      obs.push(`Hero at $${hero.chips}, ${heroBBs} big blinds. Not desperate yet, but the window for action is narrowing.`)
+      obs.push(`Hero's stack has dipped to ${formatChips(hero.chips)}. Below average now — time to look for spots to rebuild.`)
+      obs.push(`Hero at ${formatChips(hero.chips)}, ${heroBBs} big blinds. Not desperate yet, but the window for action is narrowing.`)
     } else if (hero.chips <= bb * 10) {
       obs.push(`Hero is down to ${heroBBs} big blinds. This is do-or-die territory — the next playable hand needs to go in.`)
     }
@@ -1165,7 +1166,7 @@ export function lonChipObservation(
 
   // Big gap between leader and shortest
   if (leader.chips > shortest.chips * 4 && active.length >= 4) {
-    obs.push(`Big disparity at the table — ${leader.isHero ? 'Hero' : leader.name} has $${leader.chips} while ${shortest.isHero ? 'Hero' : shortest.name} is hanging on with $${shortest.chips}.`)
+    obs.push(`Big disparity at the table — ${leader.isHero ? 'Hero' : leader.name} has ${formatChips(leader.chips)} while ${shortest.isHero ? 'Hero' : shortest.name} is hanging on with ${formatChips(shortest.chips)}.`)
   }
 
   return obs.length > 0 ? pick(obs) : null
