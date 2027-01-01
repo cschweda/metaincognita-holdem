@@ -483,9 +483,11 @@ export default {
   // stake; career over below one Micro buy-in. Rosters overlap adjacent
   // tiers on purpose (regulars play multiple stakes).
   career: {
-    // 3 Micro buy-ins: exactly 1 made the first session a coin-flip career
-    // (any losing session at Micro busted the run — caught in live testing)
-    startingBankroll: 150,
+    // 5 Micro buy-ins. With 1, any losing first session ended the career; with
+    // 3, a solid player was broke within 1,000 hands in 37% of careers, and
+    // with 5 in 15%, while Nosebleed stays as hard to reach (8% and 12%):
+    // yarn probe:career-odds
+    startingBankroll: 250,
     buyInBB: 100,
     // 10 took a strong player about 26,000 hands to reach Nosebleed; 5 about 16,000 (yarn probe:career-odds)
     promoteBuyIns: 5,

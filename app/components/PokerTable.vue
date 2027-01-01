@@ -157,5 +157,8 @@ const seats = computed(() => {
     >
       <slot name="seat" :seat-index="seat.index" />
     </div>
+
+    <!-- Copies of cards and chips on their way off the table (useTableMotion) -->
+    <div data-motion aria-hidden="true" class="pointer-events-none absolute inset-0 z-20" />
   </div>
 </template>

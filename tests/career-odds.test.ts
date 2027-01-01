@@ -12,8 +12,8 @@ import BetControls from '../app/components/BetControls.vue'
 
 describe('a simulated career', () => {
   it('a hero who loses the blinds every hand goes broke, at the hand the rules say', () => {
-    // $150 at $0.25/$0.50: a session of 100 hands loses $50, so $100, then $50, then nothing
-    expect(playCareer(() => -1, mulberry32(1))).toEqual({ end: 'bust', hands: 300 })
+    // $250 at $0.25/$0.50: each session of 100 hands loses a $50 buy-in, and there are five
+    expect(playCareer(() => -1, mulberry32(1))).toEqual({ end: 'bust', hands: 500 })
   })
   it('a hero who always wins reaches the top in five moves, never in fewer than 100 hands a stake', () => {
     expect(playCareer(() => 20, mulberry32(1))).toEqual({ end: 'top', hands: 500 })
@@ -22,7 +22,7 @@ describe('a simulated career', () => {
     expect(playCareer(() => 0, mulberry32(1)).end).toBe('neither')
   })
   it('a session cannot lose more than the stack', () => {
-    expect(playCareer(() => -500, mulberry32(1))).toEqual({ end: 'bust', hands: 3 })
+    expect(playCareer(() => -500, mulberry32(1))).toEqual({ end: 'bust', hands: 5 })
   })
   it('the hands it draws from add up to the probe\'s own result, and listening changes nothing', () => {
     const nets: number[] = []

@@ -36,6 +36,7 @@ import { shuffle } from '~/utils/shuffle'
 import { isPro as isProBot } from '~/utils/botDescriptions'
 import { useTableCoach } from '~/composables/useTableCoach'
 import { useTableSound } from '~/composables/useTableSound'
+import { useTableMotion } from '~/composables/useTableMotion'
 import { CHIP_FORMAT_KEY, formatChips, money, signedMoney, type ChipUnit } from '~/utils/chipFormat'
 import { runoutOdds } from '~/utils/runoutOdds'
 import { cleanHeroName, uniqueSeatNames } from '~/utils/seatNames'
@@ -468,6 +469,16 @@ const engine = useGameEngine({
 })
 
 useTableSound({ gs, atTable: () => phase.value === 'table', heroNet: () => heroHandNet.value, bb: () => bb.value })
+const pokerTable = shallowRef<{ $el: HTMLElement } | null>(null)
+useTableMotion({
+  gs,
+  table: pokerTable,
+  // handAwards is filled at a showdown; a pot nobody contested has one winner
+  winners: () => {
+    const paid = Object.keys(handAwards.value).map(Number)
+    return paid.length ? paid : [gs.handWinnerId.value].filter((id): id is number => id !== null && id >= 0)
+  },
+})
 
 const commentary = useCommentary({ ...gs, positions, bb })
 
@@ -1383,6 +1394,7 @@ if (import.meta.dev) {
                The padding is room for the seats that hang over the rail. -->
           <div class="fit:flex fit:min-h-0 fit:flex-1 fit:items-center fit:justify-center fit:px-2 fit:pt-7 fit:pb-9 fit:[container-type:size]">
           <PokerTable
+            ref="pokerTable"
             class="fit:w-[min(100cqw,calc(100cqh*1.6))]! fit:max-w-none!"
             :player-count="settings?.playerCount || 6"
             :dealer-seat="gs.dealt.value ? gs.dealerSeat.value : -1"

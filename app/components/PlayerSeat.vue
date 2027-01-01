@@ -152,6 +152,7 @@ const cardWidth = computed(() => (props.isHero ? 'w-[clamp(3.25rem,9.2cqw,6rem)]
 
     <!-- Nameplate -->
     <div
+      data-nameplate
       class="relative flex items-center gap-2 rounded-xl px-2 py-1 max-sm:py-0.5 sm:pl-1.5 sm:pr-3 sm:py-1.5 min-w-0 border shadow-lg transition-all duration-300"
       :class="[
         isHero ? 'max-sm:min-w-20' : 'max-sm:-mt-4',
