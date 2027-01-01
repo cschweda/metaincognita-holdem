@@ -70,6 +70,9 @@ watch(() => [props.minRaise, allInTo.value, props.pot], () => {
   raiseAmount.value = defaultRaise()
 })
 
+// The box writes an amount the way the button does: 20.50, not 20.5
+const amountText = computed(() => Number.isInteger(raiseAmount.value) ? String(raiseAmount.value) : raiseAmount.value.toFixed(2))
+
 const canCheck = computed(() => props.toCall === 0)
 const canRaise = computed(() => props.raiseAllowed && props.maxRaise > props.toCall)
 const isAllIn = computed(() => raiseAmount.value >= allInTo.value)
@@ -122,7 +125,7 @@ function step(dir: 1 | -1) {
 function onExactInput(e: Event) {
   const val = parseFloat((e.target as HTMLInputElement).value)
   if (!isNaN(val)) setRaise(val)
-  ;(e.target as HTMLInputElement).value = String(raiseAmount.value)
+  ;(e.target as HTMLInputElement).value = amountText.value
 }
 
 function handleCheckCall() {
@@ -226,7 +229,7 @@ const raiseVerb = computed(() => (isAllIn.value ? 'All-in' : canCheck.value && p
             $
             <input
               type="number"
-              :value="raiseAmount"
+              :value="amountText"
               :min="minRaise"
               :max="allInTo"
               :step="bb"

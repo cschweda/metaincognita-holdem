@@ -22,7 +22,7 @@ A browser-based No-Limit Texas Hold'em cash-game simulator with 27 heuristic bot
 - **One hand.** `dealNewHand` builds and Fisher-Yates-shuffles a deck with `Math.random`, deals two cards to each seat, burns and deals the whole board up front, and moves the button. `postBlindsAndStartBetting` posts the blinds, then `runBettingRound` walks the seats until nobody is left to act: a bot waits a random "thinking" delay and decides; the hero's turn stops the loop until you click or press a key. Every action goes through `applyEngineAction` in `app/utils/bettingEngine.ts`, which clamps raises to the legal minimum and to the stack. When a street starts, `startBettingRound` decides who has to act: nobody, if at most one player has chips left and owes nothing to an all-in. `advanceStreet` reveals the next street, or runs the board out when at most one player still has chips. At hand end the last player standing takes the pot; otherwise `calculateSidePots` and `awardPots` (`app/utils/sidePots.ts`) split it by each player's total investment over the five-card board, with every chip that went in (folded players' included) paid out. Bot tilt, your hero model and the hand record are updated, and you click **Deal Next Hand**. A bot that is out of chips is marked eliminated: from the next deal its seat gets no cards, no blind and no button, and position labels are laid out for the players still in.
 - **One bot decision.** `index.vue` takes the seat's configured stats, applies tilt (`applyTilt`), looks up the persona's consistency by the seat's preset, and builds a read on you (the session window, blended with the Nemesis book and scaled by that bot's familiarity when Nemesis is on), which it passes only while you are still in the hand. It passes those plus the bot's own two cards, the street-visible board, pot, bet to call, stack, seat label, whether the bot acts last among the players who can still act, whether the bet it faces is yours, and table context to `decideBotAction()` in `app/utils/botDecision.ts`. That function re-slices the board to the current street, rolls for a misplay, applies hero adaptation and table flow to a copy of the profile, runs the preflop or postflop branch logic, and applies a stack-commitment rule to the result. It returns `fold`, `check`, `call` or `raise` with a raise-to amount. See [Preflop Decision Flow](#preflop-decision-flow) and [Postflop Decision Flow](#postflop-decision-flow).
 - **What is saved.** Only `localStorage`: the current session and its hands (`holdem-session-stats`), the career (`holdem-career-v1`), the Nemesis book (`holdem-nemesis-v1`), three commentary slider values, four table preferences (coach mode, chip unit, auto-deal, collapsed panel cards), and the debug-log switch. See [Persistence](#persistence).
-- **How it is checked.** `yarn test` runs 84 Vitest files (1,896 tests). Four of them are regression gates on bot strength: the [exploit probe](#exploit-probe-adversarial-validation) plays nine degenerate scripted strategies against a pro lineup and fails if any wins 10 bb/100 or more, the [composite probe](#composite-probe-round-8) measures single deviations from a solid baseline, the [style probe](#style-probe) fails if the bots' read of your style can be turned against them, and the [leak probe](#leak-probe-round-15) plays the shove lines at the tables the others never sat at: short-handed, unequal stacks, the depths in between. GitHub Actions runs `yarn test` on every pull request and on pushes to `main`.
+- **How it is checked.** `yarn test` runs 85 Vitest files (1,903 tests). Four of them are regression gates on bot strength: the [exploit probe](#exploit-probe-adversarial-validation) plays nine degenerate scripted strategies against a pro lineup and fails if any wins 10 bb/100 or more, the [composite probe](#composite-probe-round-8) measures single deviations from a solid baseline, the [style probe](#style-probe) fails if the bots' read of your style can be turned against them, and the [leak probe](#leak-probe-round-15) plays the shove lines at the tables the others never sat at: short-handed, unequal stacks, the depths in between. GitHub Actions runs `yarn test` on every pull request and on pushes to `main`.
 - **Debug log.** Off by default. `holdemLog('on')` in the browser console makes that browser print each decision and each finished hand; the live per-decision lines show only your own hole cards, and bot cards appear in the block printed after the hand ends. See [Debug Hand Log](#debug-hand-log-browser-console).
 
 ### Sound
@@ -135,7 +135,7 @@ Everything the reviews and audits through Round 20 (December 2026) found is fixe
 - [Getting Started](#getting-started)
 - [Project Structure](#project-structure)
 - [Configuration](#configuration)
-- [Test Suites](#test-suites) -- 1,896 tests across 84 files
+- [Test Suites](#test-suites) -- 1,903 tests across 85 files
 - [Poker Glossary](#poker-glossary)
 - [Security](#security) -- red/blue audit log
   - [Architecture & Threat Model](#architecture--threat-model) · [Audit Log](#audit-log) · [Security Headers](#security-headers) · [Accepted Risks](#accepted-risks)
@@ -1113,6 +1113,7 @@ What the table says:
 yarn probe:career                    # every tier, solid hero, 8 seeds x 2,500 hands
 yarn probe:career coach 2500 16 6    # hero (solid or coach), hands, seeds, one tier
 STUDIED=0 yarn probe:career          # the same without studied play
+yarn probe:career-odds DIR solid     # odds of reaching Nosebleed or going broke, from hands saved with HANDS_OUT=DIR
 ```
 
 Results are in the [Audit Log](#audit-log), Round 19. The coach is slow to simulate: run one tier per process. `tests/studied-play.test.ts` gates the top tier.
@@ -1271,7 +1272,7 @@ Bot behavior is checked at several levels:
 | Runtime for build/tests | Node 22 (`.nvmrc` pins 22.23.4; CI uses Node 22) |
 | Web deploy | Netlify (static SPA, `netlify.toml`) |
 | Analytics | Plausible (cookieless page views only) |
-| Testing | Vitest (1,896 tests across 84 files) |
+| Testing | Vitest (1,903 tests across 85 files) |
 | CI | GitHub Actions: `yarn test` on pull requests and pushes to `main` |
 
 ## Bot Simulation Script
@@ -1391,7 +1392,7 @@ yarn dev
 # The README screenshots are /, /?quickstart&demo=30&seed=11&stop=flop and
 # /?quickstart&demo=12&seed=9&commentary=tv&stop=turn at 1600x1000.
 
-# Run tests (84 files, 1,896 tests; includes the probe gates and the coach gate)
+# Run tests (85 files, 1,903 tests; includes the probe gates and the coach gate)
 yarn test
 
 # Type-check
@@ -1508,7 +1509,7 @@ metaincognita-holdem/
 │   ├── exploit-probe.ts           # Adversarial hero strategies vs pros — reports EV in bb/100
 │   ├── simulate.ts                # Headless bot-vs-bot simulation with stats
 │   └── style-probe.ts             # Hero styles with the bots' style read off and on — measures the adaptation
-├── tests/                         # 84 Vitest files (1,896 tests) + vitest.setup.ts
+├── tests/                         # 85 Vitest files (1,903 tests) + vitest.setup.ts
 ├── holdem.config.ts               # Game parameters: stakes, personas, strategy constants, career, nemesis, tilt
 ├── nuxt.config.ts                 # Nuxt 4 config — head meta, Plausible snippet, icon client-bundle
 ├── netlify.toml                   # Static deploy config — SPA redirect + security headers
@@ -1550,7 +1551,7 @@ All data lives in the browser. There is no backend, no database, no serverless f
 
 ## Test Suites
 
-Run all tests: `yarn test` (1,896 tests in 84 files). `tests/composite-probe.test.ts` accounts for 19 of them; without it the suite is 1,877 tests in 83 files.
+Run all tests: `yarn test` (1,903 tests in 85 files). `tests/composite-probe.test.ts` accounts for 19 of them; without it the suite is 1,884 tests in 84 files.
 
 ### Phase 1 -- Seats (`phase1-seats.test.ts`)
 - Position labels correct for all table sizes: heads-up (2) through full ring (8)
@@ -1665,6 +1666,9 @@ A hero who follows the coach must win against the bots (more than +10 bb/100 ove
 
 ### Studied play (`studied-play.test.ts`)
 7 tests. Off means off (same decision, same random stream); no hidden card reaches a studied bot; legal plays in the table's chips at every stake; the shares never fall as the stakes rise; only a career table passes one; and a solid player does worse at Nosebleed with it than without.
+
+### Career odds (`career-odds.test.ts`)
+7 tests. A simulated career follows the game's rules for moving up, going broke and losing a stack; the hands it draws from add up to the probe's result; the exact amount box writes cents in full.
 
 ### Round 21 (`round21-agreement.test.ts`)
 23 tests. First in, the coach raises exactly the hands the chart lights, in every seat at 2 to 8 players; the numbers panel never contradicts it on any starting hand; all-in odds are exact on the turn and river; hands turn up only once the last call is in; amounts keep their cents.
@@ -1803,9 +1807,9 @@ Scope: an analysis of the math, the fun and the interface, and the fixes for wha
 | 6 | Low | **Leaving mid-hand gave up the chips in the pot without a word.** | **Fixed** — it asks first and names the amounts. |
 | 7 | Low | **Cents were lost or cut short** ("$1" for $1.25, "+$1.5"), the result card ignored the BB switch, and a bet was labelled a raise. | **Fixed.** |
 | 8 | Low | **The action buttons were off screen in short windows.** | **Fixed** — the page fits from 632 px tall, has a one-row layout for short phones, and elsewhere the buttons stay at the bottom of the window. |
-| 9 | Low | **The career odds in Round 19's follow-up could not be reproduced**: it says a solid hero reaches Nosebleed in 42% of careers; a second model with the same win rates gives 0 to 8%. | **Open.** |
+| 9 | Low | **The career odds in Round 19's follow-up could not be reproduced**: it says a solid hero reaches Nosebleed in 42% of careers; a second model with the same win rates gives 0 to 8%. | **Fixed** — it is about 8%. `yarn probe:career-odds` is now in the repository and the figures there are its own. |
 
-New suite: `round21-agreement` (23). Suite: 83 → 84 files, 1,873 → 1,896 tests.
+New suites: `round21-agreement` (23) and `career-odds` (7). Suite: 83 → 85 files, 1,873 → 1,903 tests.
 
 <details>
 <summary><strong>Round 20 — Phone table, coach accuracy, two bot leaks (December 2026)</strong></summary>
@@ -1858,7 +1862,16 @@ Scope: Round 16's ninth finding, that the career stops getting harder after the 
 
 Checked: with the share at zero every decision and every random draw is the same as before; a studied bot never sees a card its street does not show; its plays are legal in the table's own chips at every stake. The Career page says why the higher stakes are harder.
 
-Follow-up (December 2026): promotion now takes 5 buy-ins of the next stake instead of 10. In a simple bankroll simulation using the win rates above (3,000 careers, up to 30,000 hands each), a hero who follows the coach reaches Nosebleed in a median of about 13,000 hands instead of 24,000, and goes broke about as often (17% against 16%). A solid hero gets there in 42% of careers instead of 3%, and goes broke in 38% instead of 30%.
+Follow-up (December 2026): promotion now takes 5 buy-ins of the next stake instead of 10. What that does to a career, re-measured in January 2027 (10,000 careers a row, sessions of 100 hands, up to 30,000 hands each; the range is where 90% of the answers fall given the uncertainty in the win rates):
+
+| | Reaches Nosebleed | Median hands to get there | Goes broke |
+|---|---|---|---|
+| Solid hero, 5 buy-ins (now) | 8% (2 to 16%) | about 20,000 | 83% |
+| Solid hero, 10 buy-ins | 0.4% (0 to 2%) | about 28,000 | 64% |
+| Coach, 5 buy-ins (now) | 57% (42 to 72%) | about 16,000 | 36% |
+| Coach, 10 buy-ins | 25% (10 to 42%) | about 26,000 | 30% |
+
+These replace figures of 42% for the solid hero, and 13,000 hands and 17% broke for the coach, whose model was not kept and could not be reproduced. To repeat them: `HANDS_OUT=dir yarn probe:career solid 10000 32`, then `yarn probe:career-odds dir solid` (the coach used 2,500 hands and 32 seeds). It plays by `careerRules.ts` and draws each hand from hands the probe played at that stake; a stack deeper or shorter than 100 big blinds plays the same hands.
 
 New suite: `studied-play` (7). Suite: 79 → 80 files, 1,811 → 1,818 tests.
 
