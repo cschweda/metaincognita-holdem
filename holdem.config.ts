@@ -487,7 +487,7 @@ export default {
     // (any losing session at Micro busted the run — caught in live testing)
     startingBankroll: 150,
     buyInBB: 100,
-    // 10 took a strong player about 24,000 hands to reach Nosebleed; 5 about 13,000
+    // 10 took a strong player about 26,000 hands to reach Nosebleed; 5 about 16,000 (yarn probe:career-odds)
     promoteBuyIns: 5,
     promoteMinHands: 100,
     demoteBuyIns: 2,
