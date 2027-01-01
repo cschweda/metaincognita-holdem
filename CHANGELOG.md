@@ -53,6 +53,7 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 - **Nuxt 4.5 → 4.7, Node 22.22.2 → 22.23.4** (`package.json`, `yarn.lock`, `.nvmrc`). Nuxt 4.7 no longer depends on `@nuxt/devtools`, which removes `simple-git` and the last two critical `yarn audit` advisories (236 advisories → 125, none critical). `vitest.config.ts` uses `import.meta.dirname`.
 
 ### Security
+- **45 new `yarn audit` advisories in the build and test toolchain fixed** (15 high, 20 moderate, 10 low; `package.json` resolutions, `yarn.lock`): `node-forge` 1.7.0, `ws` 8.23.4, `tar` 8.2.4, `minimatch` 11.0.33, `glob` 15.0.21 and `@isaacs/nonrecursive-glob-match` 1.1.15. `yarn audit` reports 0 across 835 packages. None of these packages ships to the browser.
 - **Round 16: red/blue on the maths, the river, and the tables no gate plays** (README Audit Log; `tests/round16-audit.test.ts`, six new cells in `scripts/leak-probe.ts`). Thirteen findings: five fixed or corrected, eight open.
   - **Open: the bots' river bets are too honest.** Folding one pair or less to them earns a solid hero +9.3 to +9.9 bb/100 from heads-up to eight-handed (32 seeds each).
   - **Open: with 40bb stacks the bots fold too often to river bets** (+8.0 to +9.3 bb/100 eight-handed), and 30bb bots to a covering flop shove (+6.5 ± 1.5). The river gate plays at 100bb only.
