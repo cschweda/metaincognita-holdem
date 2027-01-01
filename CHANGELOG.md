@@ -9,6 +9,7 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ### Added
 
+- **The table moves** (`app/composables/useTableMotion.ts`): dealing, bets, folds, the board and the pot, at the table and in Hand Replay. Off under reduced motion.
 - `yarn probe:career-odds` (`scripts/career-odds.ts`): how often a career reaches Nosebleed or goes broke, under the game's own rules. The README's career odds are now its figures: 8% for a solid player, not 42%.
 
 ### Fixed
@@ -17,6 +18,7 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ### Changed
 
+- **A career starts with $250**, not $150. A solid player is broke within 1,000 hands in 15% of careers instead of 37%; Nosebleed is still hard to reach (12%, from 8%). Careers in progress keep their bankroll.
 - **All-ins are turned up** (`app/utils/runoutOdds.ts`, `runout` in `useGameState.ts`): once the last call is in, every live hand is face up with its chance of the pot, and the board comes slower.
 - **The coach opens by the range chart**, and the chart knows the table size (`app/utils/ranges.ts`). The heads-up button opens 85%, not 42%; the re-raise rows are what the coach plays.
 - **The numbers panel agrees with the coach** (`callOdds` in `app/utils/coach.ts`): a raise before the flop is priced against the hands that raise, not random ones.
