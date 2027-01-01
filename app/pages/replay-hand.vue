@@ -16,7 +16,7 @@ import type { PSHandHistory, PSAction } from '~/utils/pokerStarsParser'
 import type { Card } from '~/utils/cards'
 import { displayCard } from '~/utils/cards'
 import config from '@config'
-import { signedMoney } from '~/utils/chipFormat'
+import { money, signedMoney } from '~/utils/chipFormat'
 import {
   readStoredSession, readStars, starKey, STARS_KEY, handTitle, buildHandReview, matchesFilter, coachDiffers,
   readDisplayCards, REVIEW_FILTERS,
@@ -608,7 +608,7 @@ const playerAnalyses = computed<PlayerAnalysis[]>(() => {
                       </header>
                       <div class="mb-1.5 text-[0.7rem] text-gray-400">
                         <template v-if="st.name === 'preflop'">{{ st.playersIn }} players dealt in</template>
-                        <template v-else>Pot <span class="font-mono text-yellow-300">${{ st.potBefore }}</span> · {{ st.playersIn }} {{ st.playersIn === 1 ? 'player' : 'players' }}</template>
+                        <template v-else>Pot <span class="font-mono text-yellow-300">{{ money(st.potBefore) }}</span> · {{ st.playersIn }} {{ st.playersIn === 1 ? 'player' : 'players' }}</template>
                       </div>
                       <ol class="space-y-0.5">
                         <li
@@ -639,8 +639,8 @@ const playerAnalyses = computed<PlayerAnalysis[]>(() => {
                   <div class="mt-2 rounded-lg border border-gray-800 bg-gray-950/60 p-2.5">
                     <div class="mb-1.5 flex flex-wrap items-center gap-x-3 text-xs">
                       <span class="font-bold uppercase tracking-wider text-cyan-300">Result</span>
-                      <span class="text-gray-400">Pot <span class="font-mono text-yellow-300">${{ reviewOf(h)!.totalPot }}</span></span>
-                      <span v-for="r in reviewOf(h)!.returned" :key="r.player" class="text-gray-400">${{ r.amount }} uncalled, returned to {{ r.player }}</span>
+                      <span class="text-gray-400">Pot <span class="font-mono text-yellow-300">{{ money(reviewOf(h)!.totalPot) }}</span></span>
+                      <span v-for="r in reviewOf(h)!.returned" :key="r.player" class="text-gray-400">{{ money(r.amount) }} uncalled, returned to {{ r.player }}</span>
                     </div>
                     <div class="flex flex-wrap gap-x-5 gap-y-1">
                       <div
@@ -654,7 +654,7 @@ const playerAnalyses = computed<PlayerAnalysis[]>(() => {
                         <span class="text-gray-400">{{ p.position }}</span>
                         <span v-if="p.folded">folded</span>
                         <span v-else-if="p.hand">{{ p.hand }}</span>
-                        <span v-if="p.won > 0" class="font-mono font-semibold text-green-400">+${{ p.won }}</span>
+                        <span v-if="p.won > 0" class="font-mono font-semibold text-green-400">+{{ money(p.won) }}</span>
                       </div>
                     </div>
                   </div>
@@ -741,7 +741,7 @@ Seat 1: Player1 ($200 in chips)
 
         <template #pot>
           <div class="text-center text-yellow-400 font-bold text-sm font-mono tabular-nums min-w-[5rem]">
-            Pot: ${{ pot }}
+            Pot: {{ money(pot) }}
           </div>
         </template>
 
@@ -860,7 +860,7 @@ Seat 1: Player1 ($200 in chips)
 
               <!-- Win amount -->
               <div v-if="pa.isWinner && pa.winAmount > 0" class="text-sm font-bold text-green-400 mb-0.5">
-                Won ${{ pa.winAmount }}
+                Won {{ money(pa.winAmount) }}
               </div>
 
               <div class="text-xs font-semibold" :class="pa.folded ? 'text-gray-600' : pa.isWinner ? 'text-green-200' : 'text-white'">{{ pa.handDesc }}</div>

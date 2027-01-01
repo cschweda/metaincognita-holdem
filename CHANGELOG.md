@@ -9,6 +9,14 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ### Changed
 
+- **All-ins are turned up** (`app/utils/runoutOdds.ts`, `runout` in `useGameState.ts`): once the last call is in, every live hand is face up with its chance of the pot, and the board comes slower.
+- **The coach opens by the range chart**, and the chart knows the table size (`app/utils/ranges.ts`). The heads-up button opens 85%, not 42%; the re-raise rows are what the coach plays.
+- **The numbers panel agrees with the coach** (`callOdds` in `app/utils/coach.ts`): a raise before the flop is priced against the hands that raise, not random ones.
+- **Leaving a table mid-hand asks first** and says what stays in the pot.
+- **Short windows**: the table page fits from 632 px tall, phones with the browser bars showing get one row of sizes, and otherwise the action buttons stay at the bottom of the window.
+- Amounts are written in full ($1.25, $1.50) in the commentary, hand log and results, and follow the BB switch in the log and results. The first bet of a street is called a bet.
+- After the hero shoves, the page no longer says "Hero is thinking" or offers advice.
+
 - Game sounds are a little louder than the casino crowd, as they are when you stand at the table. The quieter ones (chips, clicks, buttons) no longer get lost in it.
 
 
@@ -53,6 +61,7 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 - **Nuxt 4.5 → 4.7, Node 22.22.2 → 22.23.4** (`package.json`, `yarn.lock`, `.nvmrc`). Nuxt 4.7 no longer depends on `@nuxt/devtools`, which removes `simple-git` and the last two critical `yarn audit` advisories (236 advisories → 125, none critical). `vitest.config.ts` uses `import.meta.dirname`.
 
 ### Security
+- **45 new `yarn audit` advisories in the build and test toolchain fixed** (15 high, 20 moderate, 10 low; `package.json` resolutions, `yarn.lock`): `node-forge` 1.7.0, `ws` 8.23.4, `tar` 8.2.4, `minimatch` 11.0.33, `glob` 15.0.21 and `@isaacs/nonrecursive-glob-match` 1.1.15. `yarn audit` reports 0 across 835 packages. None of these packages ships to the browser.
 - **Round 16: red/blue on the maths, the river, and the tables no gate plays** (README Audit Log; `tests/round16-audit.test.ts`, six new cells in `scripts/leak-probe.ts`). Thirteen findings: five fixed or corrected, eight open.
   - **Open: the bots' river bets are too honest.** Folding one pair or less to them earns a solid hero +9.3 to +9.9 bb/100 from heads-up to eight-handed (32 seeds each).
   - **Open: with 40bb stacks the bots fold too often to river bets** (+8.0 to +9.3 bb/100 eight-handed), and 30bb bots to a covering flop shove (+6.5 ± 1.5). The river gate plays at 100bb only.

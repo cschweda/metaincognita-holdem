@@ -13,6 +13,7 @@
 import { recommend, callPrice, type HandAnalysis } from './handAnalysis'
 import { bettorEquityShift, type OpponentRead } from './opponentRead'
 import { lineActor } from './observedStats'
+import { isOpeningHand, openShare } from './ranges'
 import { lerpPoints, handEquityVsRange, SHOVE_RANGE } from './rangeEquity'
 
 export type CoachAction = HandAnalysis['action']
@@ -274,6 +275,87 @@ function shoveNeeds(ctx: CoachContext): number {
   return 100 * all / (ctx.pot + all + Math.max(0, all - ctx.toCall))
 }
 
+/** The betting before the flop that a call is judged against. */
+export interface RaisersFaced {
+  handPct: number
+  raises: number
+  callers: number
+  /** The raise being faced, in big blinds. */
+  betBB: number
+  /** The raise is a shove, or the call is for all the hero's chips. */
+  allIn: boolean
+  /** Other players who are all-in. */
+  allIns?: number
+}
+
+/**
+ * Equity (0 to 100) of the hero's two cards against the hands that raise like
+ * this. The coach's all-in rules and the numbers panel both read it, so they
+ * cannot price the same call differently. `lean` moves the heads-up figure.
+ */
+export function equityVsRaisers(r: RaisersFaced, lean = 0): number {
+  // The raiser's range: a shove by its size, an ordinary open by habit. A
+  // player who puts it in over a raise has far fewer hands: with no fold
+  // equity left to them, well under half of what they would shove first in
+  const theirs = (r.betBB >= SHOVE_SIZED_BB || r.allIn ? lerpPoints(SHOVE_RANGE, Math.min(r.betBB, 25)) : OPEN_RANGE)
+    * (r.raises >= 3 ? 0.25 : r.raises >= 2 ? 0.4 : 1)
+  // Every further player with chips in is another hand to beat: a share of
+  // a three-way pot is about two-thirds of the heads-up figure, not the same
+  // (players, not raises: an open, a 3-bet and a 4-bet shove between two
+  // players is one opponent, and counting three folded aces)
+  const against = Math.max(1, r.allIns ?? 1) + r.callers
+  return Math.max(0, handEquityVsRange(r.handPct, theirs) + lean) * Math.pow(0.65, against - 1)
+}
+
+/** The call is for the hero's stack, or so nearly that what is left cannot play. */
+export const isCallForStack = (toCall: number, heroChips: number): boolean => toCall > 0 && toCall >= heroChips * ALL_IN_CALL_SHARE
+
+/** What the numbers panel says about a call. */
+export interface CallOdds {
+  /** Win chance the call is judged on, 0 to 100. */
+  equity: number
+  needed: number
+  /** pass / fail: the price settles it. open: it does not (see text). */
+  verdict: 'pass' | 'fail' | 'open'
+  text: string
+  /** The average result of calling means something: no more betting to come that it leaves out, or after the flop. */
+  showEV: boolean
+}
+
+/**
+ * The panel's verdict on a call, held to the coach's advice: when the price
+ * alone points one way and the advice the other, it says the price does not
+ * settle the spot instead of contradicting the coach. The wording is the same
+ * in both directions, so it gives nothing away when the coach speaks after.
+ */
+export function callOdds(o: {
+  street: string
+  equity: number      // the analysis' equity against a betting range (used after the flop)
+  needed: number
+  allInCall: boolean
+  raisers?: RaisersFaced | null   // before the flop, facing a raise
+  action?: CoachAction | null     // what the coach advises here
+}): CallOdds | null {
+  if (o.needed <= 0) return null
+  const preflop = o.street === 'preflop'
+  const equity = preflop && o.raisers ? equityVsRaisers(o.raisers) : o.equity
+  const base = { equity: Math.round(equity * 10) / 10, needed: o.needed }
+  if (preflop && !o.raisers) {
+    return { ...base, verdict: 'open', showEV: false, text: 'Nobody has raised: this is a choice between raising and folding, not a price' }
+  }
+  const pass = equity >= o.needed
+  const agrees = !o.action || (pass ? o.action !== 'FOLD' : o.action === 'FOLD')
+  if (preflop && !o.allInCall) {
+    return !pass && agrees
+      ? { ...base, verdict: 'fail', showEV: false, text: 'The price is too high' }
+      : { ...base, verdict: 'open', showEV: false, text: 'Price alone does not settle it: there are three more rounds of betting to pay for' }
+  }
+  if (!agrees) return { ...base, verdict: 'open', showEV: false, text: 'Price alone does not settle it: what your hand can beat counts too' }
+  return pass
+    ? { ...base, verdict: 'pass', showEV: true, text: 'Odds justify a call' }
+    : { ...base, verdict: 'fail', showEV: true, text: 'Fold — odds don\'t justify' }
+}
+
 interface ShortSpot { action: CoachAction; reasoning: string; shove: boolean }
 
 /**
@@ -291,7 +373,7 @@ function shortOrAllInPreflop(ctx: CoachContext, p: number, raises: number, calle
   // The call is for the stack, or so nearly that what is left cannot play:
   // the same decision one chip either side of it (a $200 shove used to be a
   // fold with $200 and an all-in re-raise with $202)
-  const callsAllIn = ctx.toCall > 0 && ctx.toCall >= ctx.heroChips * ALL_IN_CALL_SHARE
+  const callsAllIn = isCallForStack(ctx.toCall, ctx.heroChips)
   // The betting is closed to the hero: the raise was a short stack's all-in
   const shortAllIn = ctx.toCall > 0 && !ctx.canRaise
   const button = ['BTN', 'D', 'D/BTN', 'D/SB', 'SB'].includes(ctx.position)
@@ -305,19 +387,9 @@ function shortOrAllInPreflop(ctx: CoachContext, p: number, raises: number, calle
   // cards a call for a short stack)
   const call = Math.min(ctx.toCall, ctx.heroChips)
   const needs = callPrice(ctx.pot, ctx.toCall, ctx.heroChips)?.neededPct ?? 0
-  // The raiser's range: a shove by its size, an ordinary open by habit. A
-  // player who puts it in over a raise has far fewer hands: with no fold
-  // equity left to them, well under half of what they would shove first in
-  const theirRange = (betBB >= SHOVE_SIZED_BB || shortAllIn || callsAllIn ? lerpPoints(SHOVE_RANGE, Math.min(betBB, 25)) : OPEN_RANGE)
-    * (raises >= 3 ? 0.25 : raises >= 2 ? 0.4 : 1)
-  // Every further player with chips in is another hand to beat: a share of
-  // a three-way pot is about two-thirds of the heads-up figure, not the same
-  // (players, not raises: an open, a 3-bet and a 4-bet shove between two
-  // players is one opponent, and counting three folded aces)
-  const against = Math.max(1, allIns ?? 1) + callers
   // ("a little weaker, a little stronger" moves this figure too: the hand
   // stays the same hand, so its neighbours in the ranking say nothing)
-  const have = Math.max(0, handEquityVsRange(ctx.handPct ?? p, theirRange) + lean) * Math.pow(0.65, against - 1)
+  const have = equityVsRaisers({ handPct: ctx.handPct ?? p, raises, callers, betBB, allIn: shortAllIn || callsAllIn, allIns }, lean)
   const price = ` The call needs ${needs.toFixed(0)}% and this hand has about ${have.toFixed(0)}% against the hands that play this way.`
 
   if (raises >= 1 && ctx.toCall > 0) {
@@ -424,7 +496,8 @@ export function coachAdvice(a: HandAnalysis, ctx: CoachContext): CoachAdvice {
   const net3 = img ? blend.reraiseFromThreeBet * img.reraiseLean + (1 - blend.reraiseFromThreeBet) * img.looseness : 0
   const netBet = img ? Math.max(-1, Math.min(1, img.betLean + blend.betFromLooseness * img.looseness)) : 0
   const shortHanded = preflop && (ctx.preflop?.raises ?? 0) <= 1 ? (SHORT_HANDED_CHEN[ctx.tablePlayers ?? 8] ?? 0) : 0
-  const decide = (eq: number, rawChen: number): Decision => {
+  const firstIn = preflop && facingBet && !!ctx.preflop && ctx.preflop.raises === 0 && ctx.preflop.limpers === 0
+  const decide = (eq: number, rawChen: number, pctShift = 0): Decision => {
     const chen = rawChen + shortHanded
     const base = recommend(ctx.street, eq, a.draws, a.madeHand, chen, ctx.position, facingBet, needed, preflopRaised, {
       strength: preflop ? undefined : a.strength,
@@ -446,6 +519,18 @@ export function coachAdvice(a: HandAnalysis, ctx: CoachContext): CoachAdvice {
     if (preflop && action === 'CALL' && ctx.toCall > 0 && ctx.preflop && ctx.preflop.raises === 0 && ctx.preflop.limpers === 0) {
       action = 'RAISE'
       reasoning = 'First in with a playable hand — raise, do not limp: a raise can win the blinds now and takes the lead if called.'
+    }
+    // First in: the seat's opening range decides, the same one the Ranges
+    // dialog shows. (The coach used to open 52% of hands from the cutoff as
+    // from the button, against the chart's 30%; opening by the chart measured
+    // the same: +2.4 +/- 3.8 bb/100 over 24 seeds x 10,000 hands, six-handed.)
+    if (firstIn && ctx.handPct !== undefined) {
+      const open = isOpeningHand(ctx.position, Math.min(1, Math.max(0, ctx.handPct + pctShift)), ctx.tablePlayers)
+      const range = `the top ${Math.round(openShare(ctx.position, ctx.tablePlayers))}% of hands`
+      action = open ? 'RAISE' : 'FOLD'
+      reasoning = open
+        ? `First in, this seat opens ${range}, and yours is one of them: raise, do not limp. A raise can win the blinds now and takes the lead if called.`
+        : `First in, this seat opens ${range}, and yours is not one of them: fold.`
     }
     const price = facingBet ? callPrice(ctx.pot, ctx.toCall, ctx.heroChips) : null
     // The big blind against one raise: it closes the action, so the price decides
@@ -531,8 +616,8 @@ export function coachAdvice(a: HandAnalysis, ctx: CoachContext): CoachAdvice {
   // How firm: the same spot six points of equity (one Chen point) either way
   const votes: [CoachAction, number][] = [
     [main.action, 50],
-    [short ? (shortAt(Math.min(1, ctx.handPct! + 0.05), main.action, -6)?.action ?? main.action) : decide(Math.max(0, equity - 6), a.chenScore - 1).action, 25],
-    [short ? (shortAt(Math.max(0, ctx.handPct! - 0.05), main.action, 6)?.action ?? main.action) : decide(Math.min(100, equity + 6), a.chenScore + 1).action, 25],
+    [short ? (shortAt(Math.min(1, ctx.handPct! + 0.05), main.action, -6)?.action ?? main.action) : decide(Math.max(0, equity - 6), a.chenScore - 1, 0.05).action, 25],
+    [short ? (shortAt(Math.max(0, ctx.handPct! - 0.05), main.action, 6)?.action ?? main.action) : decide(Math.min(100, equity + 6), a.chenScore + 1, -0.05).action, 25],
   ]
 
   const allInCall = facingBet && ctx.toCall >= ctx.heroChips

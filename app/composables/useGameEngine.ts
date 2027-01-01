@@ -214,7 +214,10 @@ export function useGameEngine(options: GameEngineOptions) {
       gs.handActionLog.value.push(`${p.name} calls $${result.amount}`)
     } else if (result.type === 'raise') {
       if (p.id === 0) gs.heroTotalWagered.value += result.amount - betBefore
-      p.lastAction = result.isAllIn ? 'all-in' : 'raise'
+      // The first chips in after the flop are a bet, not a raise (the log line
+      // stays "raises to": the export, the parsers and the stats read it)
+      const opens = gs.street.value !== 'preflop' && toCallBefore <= 0 && betBefore === 0
+      p.lastAction = result.isAllIn ? 'all-in' : opens ? 'bet' : 'raise'
       p.currentBetAmount = result.amount
       gs.handActionLog.value.push(
         result.isAllIn
@@ -387,9 +390,21 @@ export function useGameEngine(options: GameEngineOptions) {
       return
     }
 
-    const delay = gs.playerStates.value[0]?.folded ? 200 : 800
-    scheduleTimeout(() => advanceStreet(), delay)
+    finishStreet()
   }
+
+  /** Betting on this street is over: deal the next, or turn the hands up first if it was the last betting of the hand. */
+  function finishStreet() {
+    if (!gs.runout.value && gs.activePlayers.value.length > 1 && gs.activeNonAllIn.value.length <= 1 && gs.street.value !== 'river') {
+      returnUncalledBet()
+      gs.runout.value = true
+    }
+    const heroOut = gs.playerStates.value[0]?.folded
+    scheduleTimeout(() => advanceStreet(), gs.runout.value ? runoutPause() : heroOut ? 200 : 800)
+  }
+
+  /** How long the board is held between cards of an all-in: long enough to read the hands and the odds. */
+  const runoutPause = () => (gs.playerStates.value[0]?.folded ? 800 : 1600)
 
   function advanceStreet() {
     for (const p of gs.playerStates.value) {
@@ -430,8 +445,8 @@ export function useGameEngine(options: GameEngineOptions) {
     if (gs.activeNonAllIn.value.length <= 1) {
       returnUncalledBet()
       // Auto-advance to next street (no betting possible)
-      const delay = 800
-      scheduleTimeout(() => advanceStreet(), delay)
+      gs.runout.value = true
+      scheduleTimeout(() => advanceStreet(), runoutPause())
       return
     }
 
@@ -489,11 +504,12 @@ export function useGameEngine(options: GameEngineOptions) {
     }
 
     if (gs.needsToAct.value.size === 0) {
-      const delay = gs.playerStates.value[0]?.folded ? 200 : 800
-      scheduleTimeout(() => advanceStreet(), delay)
+      gs.activeSeat.value = -1
+      finishStreet()
       return
     }
 
+    gs.activeSeat.value = -1 // the hero has acted; nobody is thinking until the next seat is up
     const nextSeat = (0 + 1) % gs.playerStates.value.length
     scheduleTimeout(() => runBettingRound(nextSeat, true), 400)
   }

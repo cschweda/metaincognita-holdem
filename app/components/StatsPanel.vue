@@ -10,7 +10,7 @@
 import type { Card } from '~/utils/cards'
 import { displayCard, RANK_DISPLAY, SUIT_SYMBOLS } from '~/utils/cards'
 import { HAND_RANK_NAMES, type HandAnalysis, callPrice } from '~/utils/handAnalysis'
-import type { CoachAdvice, CoachAction } from '~/utils/coach'
+import type { CallOdds, CoachAdvice, CoachAction } from '~/utils/coach'
 import type { CoachMode, CoachReviewEntry } from '~/components/CoachCard.vue'
 import type { OpponentEntry } from '~/components/OpponentCard.vue'
 import { useChipFormat, signedMoney } from '~/utils/chipFormat'
@@ -24,6 +24,8 @@ const props = defineProps<{
   /** Which of the panel's dialogs is open: the full breakdown, the session, or the ranges. */
   dialog?: PanelDialog | null
   advice: CoachAdvice | null
+  /** The price of the call and what it says, held to the coach's advice (utils/coach.ts callOdds). */
+  odds?: CallOdds | null
   reviews: readonly CoachReviewEntry[]
   tally: { match: number; close: number; differs: number }
   opponents: readonly OpponentEntry[]
@@ -33,6 +35,10 @@ const props = defineProps<{
   community: Card[]
   street: string
   numOpponents: number
+  /** Players dealt in: the opening range depends on it. */
+  tablePlayers?: number
+  /** The hero's chance with every hand face up, while an all-in is dealt out. */
+  runoutPct?: number | null
   position: string
   pot?: number
   toCall?: number
@@ -92,7 +98,7 @@ const outCards = computed<Map<number, string[]>>(() => {
 })
 
 // ─── Ranges ────────────────────────────────────────────────────
-const ranges = computed(() => getRelevantRanges(props.position, props.street))
+const ranges = computed(() => getRelevantRanges(props.position, props.street, props.tablePlayers))
 // Same generator as the expandable ranges above, so the summary cannot drift from them
 const facingAggression = (['3-bet', 'call-3bet', '4-bet', '5-bet'] as const).map((action, i) => ({
   ...getActionRange(action),
@@ -113,15 +119,8 @@ const potOdds = computed(() => {
   return { ratio: price.ratio.toFixed(1), percentage: price.neededPct.toFixed(1), call: price.call, pot: price.pot }
 })
 
-// Facing a bet, the call is judged on equity against a betting range — the
-// same figure the recommendation uses, so the two cannot disagree.
-const potOddsVerdict = computed(() => {
-  if (!potOdds.value || !analysis.value) return null
-  const equity = analysis.value.equityVsRange
-  const needed = parseFloat(potOdds.value.percentage)
-  if (equity >= needed) return { pass: true, text: 'Odds justify a call' }
-  return { pass: false, text: 'Fold — odds don\'t justify' }
-})
+const VERDICT_TEXT: Record<CallOdds['verdict'], string> = { pass: 'text-green-400', fail: 'text-red-400', open: 'text-gray-200' }
+const VERDICT_MARK: Record<CallOdds['verdict'], string> = { pass: '✓', fail: '✗', open: '·' }
 
 // ─── Implied Odds (estimate) ─────────────────────────────────
 // Estimates how much more you can expect to win on future streets if you hit your draw.
@@ -168,9 +167,8 @@ const impliedOdds = computed(() => {
   const impliedPct = (toCall / (pot + toCall + effectiveFuture)) * 100
 
   // Does hitting the draw justify the call with implied odds?
-  const directEquity = analysis.value.equityVsRange
   const impliedEquity = hitProb * 100
-  const directlyProfitable = directEquity >= parseFloat(potOdds.value.percentage)
+  const directlyProfitable = props.odds?.verdict !== 'fail' // only asked when the price alone says fold
   const impliedProfitable = !directlyProfitable && impliedEquity >= impliedPct
 
   return {
@@ -186,18 +184,19 @@ const impliedOdds = computed(() => {
 
 // ─── Expected Value (EV) ──────────────────────────────────────
 const expectedValue = computed<number | null>(() => {
-  if (!analysis.value || !potOdds.value) return null // nothing to evaluate when not facing a bet
+  if (!props.odds?.showEV || !potOdds.value) return null // no bet to call, or a price that leaves out the betting to come
   const pot = potOdds.value.pot
   const toCall = potOdds.value.call
-  const equity = analysis.value.equityVsRange / 100 // convert from 0-100 to 0-1
+  const equity = props.odds.equity / 100 // convert from 0-100 to 0-1
   // EV = (equity × total pot after calling) - call amount
   const ev = equity * (pot + toCall) - toCall
   return ev
 })
 
-// Facing a postflop bet the headline win chance is the discounted figure,
-// the same one the pot-odds verdict and the coach use.
-const facingBetEquity = computed(() => !!analysis.value && !!potOdds.value && analysis.value.equityVsRange < analysis.value.equity)
+// Facing a bet or raise the headline win chance is the one the price is
+// judged on: against the hands that bet, not random ones.
+const facingBetEquity = computed(() => !!props.odds && !!analysis.value && props.odds.equity !== analysis.value.equity)
+const winChance = computed(() => props.runoutPct ?? (facingBetEquity.value ? props.odds!.equity : analysis.value?.equity ?? 0))
 const hasOuts = computed(() => !!analysis.value && analysis.value.totalOuts > 0 && ['flop', 'turn'].includes(props.street))
 
 // ─── SPR (Stack-to-Pot Ratio) ──────────────────────────────────
@@ -219,14 +218,12 @@ const tierColor = computed(() => {
   }
 })
 
-const equityColor = computed(() => {
-  if (!analysis.value) return 'text-gray-400'
-  const eq = analysis.value.equity
+const equityColorFor = (eq: number) => {
   if (eq >= 65) return 'text-green-400'
   if (eq >= 45) return 'text-blue-400'
   if (eq >= 30) return 'text-yellow-400'
   return 'text-red-400'
-})
+}
 
 const positionTooltip = computed(() => {
   const pos = props.position
@@ -292,8 +289,8 @@ function isInRange(hands: string[]): boolean {
                 </div>
                 <div class="text-sm font-mono text-white">{{ sp.cards }}</div>
                 <div v-if="sp.hand" class="text-xs text-gray-300 mt-0.5">{{ sp.hand }}</div>
-                <div v-if="sp.isHero && !heroWon" class="text-red-400 font-mono font-bold text-sm mt-1">{{ signedMoney(heroNetProfit || 0) }}</div>
-                <div v-if="sp.isWinner" class="text-green-400 font-mono font-bold text-sm mt-1">+${{ sp.won ?? winAmount ?? 0 }}</div>
+                <div v-if="sp.isHero && !heroWon" class="text-red-400 font-mono font-bold text-sm mt-1">−{{ fmt(Math.abs(heroNetProfit || 0)) }}</div>
+                <div v-if="sp.isWinner" class="text-green-400 font-mono font-bold text-sm mt-1">+{{ fmt(sp.won ?? winAmount ?? 0) }}</div>
               </div>
             </div>
             <!-- Fallback: old 2-player comparison when showdownPlayers not provided -->
@@ -302,13 +299,13 @@ function isInRange(hands: string[]): boolean {
                 <div class="text-[0.6rem] text-red-400/70 uppercase mb-1">Your Hand</div>
                 <div v-if="holeCards" class="text-sm font-mono text-white">{{ formatHoleCards(holeCards) }}</div>
                 <div v-if="analysis?.handDescription" class="text-xs text-gray-300 mt-1">{{ analysis.handDescription }}</div>
-                <div class="text-red-400 font-mono font-bold text-sm mt-1">{{ signedMoney(heroNetProfit || 0) }}</div>
+                <div class="text-red-400 font-mono font-bold text-sm mt-1">−{{ fmt(Math.abs(heroNetProfit || 0)) }}</div>
               </div>
               <div class="bg-green-900/15 border border-green-800/20 rounded-lg p-3">
                 <div class="text-[0.6rem] text-green-400/70 uppercase mb-1">{{ winnerName }}</div>
                 <div v-if="winnerCards" class="text-sm font-mono text-white">{{ winnerCards }}</div>
                 <div v-if="winnerHand" class="text-xs text-gray-300 mt-1">{{ winnerHand }}</div>
-                <div class="text-green-400 font-mono font-bold text-sm mt-1">+${{ winAmount || 0 }}</div>
+                <div class="text-green-400 font-mono font-bold text-sm mt-1">+{{ fmt(winAmount || 0) }}</div>
               </div>
             </div>
             <!-- Kicker explanation -->
@@ -327,18 +324,18 @@ function isInRange(hands: string[]): boolean {
                   <span class="text-base font-semibold text-white">{{ winnerName }}</span>
                   <span v-if="winnerCards" class="text-sm font-mono text-gray-300 ml-2">{{ winnerCards }}</span>
                 </div>
-                <span class="text-green-400 font-mono font-bold">+${{ winAmount || 0 }}</span>
+                <span class="text-green-400 font-mono font-bold">+{{ fmt(winAmount || 0) }}</span>
               </div>
               <div v-if="winnerHand" class="text-sm font-semibold text-white mt-1">{{ winnerHand }}</div>
             </div>
 
             <!-- Financials: one line -->
             <div class="flex flex-wrap items-baseline justify-between gap-x-3 gap-y-0.5 rounded-lg bg-gray-800/40 px-2.5 py-1.5 text-xs">
-              <span class="flex items-baseline gap-1.5"><span class="text-gray-400">Pot</span><span class="font-mono text-yellow-400">${{ winAmount || 0 }}</span></span>
-              <span class="flex items-baseline gap-1.5"><span class="text-gray-400">You put in</span><span class="font-mono text-gray-200">${{ heroWagered || 0 }}</span></span>
+              <span class="flex items-baseline gap-1.5"><span class="text-gray-400">Pot</span><span class="font-mono text-yellow-400">{{ fmt(winAmount || 0) }}</span></span>
+              <span class="flex items-baseline gap-1.5"><span class="text-gray-400">You put in</span><span class="font-mono text-gray-200">{{ fmt(heroWagered || 0) }}</span></span>
               <span class="flex items-baseline gap-1.5">
                 <span class="font-semibold text-gray-300">Net</span>
-                <span class="font-mono text-sm font-bold" :class="(heroNetProfit || 0) >= 0 ? 'text-green-400' : 'text-red-400'">{{ (heroNetProfit || 0) >= 0 ? '+' : '−' }}${{ Math.abs(heroNetProfit || 0) }}</span>
+                <span class="font-mono text-sm font-bold" :class="(heroNetProfit || 0) >= 0 ? 'text-green-400' : 'text-red-400'">{{ (heroNetProfit || 0) > 0 ? '+' : (heroNetProfit || 0) < 0 ? '−' : '' }}{{ fmt(Math.abs(heroNetProfit || 0)) }}</span>
               </span>
             </div>
       </div>
@@ -385,16 +382,16 @@ function isInRange(hands: string[]): boolean {
       </div>
 
         <div class="mt-2 grid grid-cols-4 gap-1.5">
-          <UTooltip :text="facingBetEquity ? 'Your chance of winning, discounted because a player who bets holds better than a random hand. The figure against random hands is in the breakdown below.' : 'Your chance of winning if the hand is dealt out, from 1,000 simulated runouts against random hands.'">
+          <UTooltip :text="runoutPct != null ? 'Your chance of winning against the hands that are face up.' : facingBetEquity ? 'Your chance of winning, judged against the hands that bet or raise like this. The figure against random hands is in the full breakdown.' : 'Your chance of winning if the hand is dealt out, from 1,000 simulated runouts against random hands.'">
             <div class="cursor-help rounded-lg bg-gray-800/60 px-2 py-1">
               <div class="text-[0.6rem] leading-tight text-gray-400">Win chance</div>
-              <div class="font-mono text-base font-bold tabular-nums" :class="equityColor">{{ Math.round(facingBetEquity ? analysis.equityVsRange : analysis.equity) }}%</div>
+              <div class="font-mono text-base font-bold tabular-nums" :class="equityColorFor(winChance)">{{ Math.round(winChance) }}%</div>
             </div>
           </UTooltip>
-          <UTooltip text="The share of the final pot your call makes up. Calling pays when your win chance is higher than this.">
+          <UTooltip text="The share of the final pot your call makes up: the win chance a call needs when no more betting follows.">
             <div class="cursor-help rounded-lg bg-gray-800/60 px-2 py-1">
               <div class="text-[0.6rem] leading-tight text-gray-400">Pot odds</div>
-              <div class="font-mono text-base font-bold tabular-nums" :class="potOdds ? (potOddsVerdict?.pass ? 'text-green-400' : 'text-red-400') : 'text-gray-400'">
+              <div class="font-mono text-base font-bold tabular-nums" :class="odds ? VERDICT_TEXT[odds.verdict] : potOdds ? 'text-gray-200' : 'text-gray-400'">
                 {{ potOdds ? `${Math.round(parseFloat(potOdds.percentage))}%` : '—' }}
               </div>
             </div>
@@ -446,7 +443,7 @@ function isInRange(hands: string[]): boolean {
               <UTooltip text="Your chance of winning this hand if all remaining cards are dealt out. Calculated via Monte Carlo simulation (300-500 random runouts).">
                 <span class="text-xs text-gray-400 border-b border-dotted border-gray-600 cursor-help">Equity vs {{ numOpponents }} opponent{{ numOpponents > 1 ? 's' : '' }}</span>
               </UTooltip>
-              <span class="text-lg font-bold font-mono tabular-nums min-w-[3.5rem] text-right" :class="equityColor">{{ analysis.equity }}%</span>
+              <span class="text-lg font-bold font-mono tabular-nums min-w-[3.5rem] text-right" :class="equityColorFor(analysis.equity)">{{ analysis.equity }}%</span>
             </div>
             <div class="w-full h-2 bg-gray-800 rounded-full overflow-hidden">
               <div
@@ -493,14 +490,14 @@ function isInRange(hands: string[]): boolean {
 
           <!-- Pot Odds -->
           <div v-if="potOdds" class="border-t border-gray-700/50 pt-3">
-            <UTooltip text="Compare your equity to the pot odds. If your equity % exceeds the required %, calling is mathematically profitable. Facing a postflop bet, equity is discounted from the vs-random figure above, because a player who bets holds a stronger range than random hands. A call for more than your stack is priced at your all-in amount.">
+            <UTooltip text="Compare your equity to the pot odds. If your equity % exceeds the required %, calling is mathematically profitable. Facing a bet or a raise, equity is judged against the hands that bet like that, not the random hands of the figure above. A call for more than your stack is priced at your all-in amount.">
               <div class="text-xs text-gray-400 mb-2 border-b border-dotted border-gray-600 cursor-help inline-block">Pot Odds</div>
             </UTooltip>
             <div class="grid grid-cols-2 gap-2 text-xs">
               <div class="bg-gray-800/50 rounded px-2 py-1.5">
-                <div class="text-gray-400 mb-0.5">{{ analysis && analysis.equityVsRange < analysis.equity ? 'Equity vs a bet' : 'Your Equity' }}</div>
-                <div class="font-mono tabular-nums text-base font-bold" :class="analysis && analysis.equityVsRange >= parseFloat(potOdds.percentage) ? 'text-green-400' : 'text-red-400'">
-                  {{ analysis ? analysis.equityVsRange : '—' }}%
+                <div class="text-gray-400 mb-0.5">{{ !facingBetEquity ? 'Your Equity' : street === 'preflop' ? 'Equity vs a raise' : 'Equity vs a bet' }}</div>
+                <div class="font-mono tabular-nums text-base font-bold" :class="odds ? VERDICT_TEXT[odds.verdict] : 'text-gray-200'">
+                  {{ odds ? odds.equity : analysis.equity }}%
                 </div>
               </div>
               <div class="bg-gray-800/50 rounded px-2 py-1.5">
@@ -509,11 +506,10 @@ function isInRange(hands: string[]): boolean {
               </div>
             </div>
             <div class="mt-1.5 flex items-center justify-between">
-              <span v-if="potOddsVerdict" class="text-xs font-semibold"
-                :class="potOddsVerdict.pass ? 'text-green-400' : 'text-red-400'">
-                {{ potOddsVerdict.pass ? '✓' : '✗' }} {{ potOddsVerdict.text }}
+              <span v-if="odds" class="text-xs font-semibold" :class="VERDICT_TEXT[odds.verdict]">
+                {{ VERDICT_MARK[odds.verdict] }} {{ odds.text }}
               </span>
-              <span class="text-[0.6rem] text-gray-400 font-mono tabular-nums">{{ potOdds.call < (toCall || 0) ? `all-in $${potOdds.call} · ` : '' }}{{ potOdds.ratio }} : 1</span>
+              <span class="text-[0.6rem] text-gray-400 font-mono tabular-nums">{{ potOdds.call < (toCall || 0) ? `all-in ${fmt(potOdds.call)} · ` : '' }}{{ potOdds.ratio }} : 1</span>
             </div>
           </div>
 
@@ -676,15 +672,15 @@ function isInRange(hands: string[]): boolean {
             <div class="grid grid-cols-3 gap-1.5 text-xs">
               <div class="bg-gray-800/50 rounded px-2 py-1.5 text-center">
                 <div class="text-gray-400 text-[0.6rem]">Current</div>
-                <div class="text-white font-mono font-semibold">${{ sessionStats.currentStack }}</div>
+                <div class="text-white font-mono font-semibold">{{ fmt(sessionStats.currentStack) }}</div>
               </div>
               <div class="bg-gray-800/50 rounded px-2 py-1.5 text-center">
                 <div class="text-gray-400 text-[0.6rem]">Peak</div>
-                <div class="text-green-400 font-mono font-semibold">${{ sessionStats.peakStack }}</div>
+                <div class="text-green-400 font-mono font-semibold">{{ fmt(sessionStats.peakStack) }}</div>
               </div>
               <div class="bg-gray-800/50 rounded px-2 py-1.5 text-center">
                 <div class="text-gray-400 text-[0.6rem]">Start</div>
-                <div class="text-gray-300 font-mono font-semibold">${{ sessionStats.startingStack }}</div>
+                <div class="text-gray-300 font-mono font-semibold">{{ fmt(sessionStats.startingStack) }}</div>
               </div>
             </div>
           </div>
@@ -753,7 +749,7 @@ function isInRange(hands: string[]): boolean {
       </template>
     </UModal>
 
-    <UModal :open="dialog === 'ranges'" title="Ranges" description="Standard ranges for your position" @update:open="(v: boolean) => { if (!v) emit('update:dialog', null) }">
+    <UModal :open="dialog === 'ranges'" title="Ranges" description="What the coach plays from your position" @update:open="(v: boolean) => { if (!v) emit('update:dialog', null) }">
       <template #body>
       <div class="space-y-3">
         <div class="text-xs text-gray-400 mb-2">

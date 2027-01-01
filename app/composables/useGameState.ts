@@ -32,6 +32,9 @@ export function useGameState(bb: Ref<number>, currentBetRef?: Ref<number>) {
   const waitingForHero = ref(false)
   const allCommunity = ref<Card[]>([])
   const animating = ref(false)
+  // Everyone still in is all-in (or nobody is left to bet against): the hands
+  // are face up and the rest of the board is dealt out
+  const runout = ref(false)
   const handActionLog = ref<string[]>([])
   const streetAtEnd = ref<string>('preflop')
   const heroWonHand = ref(false)
@@ -104,6 +107,7 @@ export function useGameState(bb: Ref<number>, currentBetRef?: Ref<number>) {
     waitingForHero.value = false
     street.value = 'preflop'
     dealt.value = true
+    runout.value = false
     heroWonHand.value = false
     heroWinAmount.value = 0
     botThinkingInsight.value = null
@@ -117,7 +121,7 @@ export function useGameState(bb: Ref<number>, currentBetRef?: Ref<number>) {
 
   return {
     playerStates, dealerSeat, street, dealt, activeSeat,
-    pot, currentBet, waitingForHero, allCommunity, animating,
+    pot, currentBet, waitingForHero, allCommunity, animating, runout,
     handActionLog, streetAtEnd, heroWonHand, heroWinAmount,
     heroTotalWagered, handWinnerName, handWinnerId, needsToAct, lastRaiseIncrement, raiseClosed, fullBetLevel,
     botThinkingInsight,

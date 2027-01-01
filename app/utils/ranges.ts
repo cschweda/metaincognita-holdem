@@ -170,7 +170,8 @@ export function describeRange(hands: string[]): string {
 
 /**
  * Position-based opening ranges (RFI — raise first in), as the share of
- * dealt hands opened. Approximate standard 6-max NL Hold'em.
+ * dealt hands opened. Approximate standard 6-max NL Hold'em. The coach opens
+ * by this table (isOpeningHand), so changing a row changes its advice.
  */
 const OPEN_RANGES: Record<string, number> = {
   'UTG': 15,
@@ -181,7 +182,7 @@ const OPEN_RANGES: Record<string, number> = {
   'BTN': 42,
   'D': 42,
   'D/BTN': 42,
-  'D/SB': 42,   // heads-up dealer
+  'D/SB': 85,   // heads-up dealer: one opponent, and last to act on every later street (42% cost the coach 30 bb/100)
   'SB': 36,
   'BB': 40,     // defending range vs a steal
 }
@@ -189,14 +190,17 @@ const OPEN_RANGES: Record<string, number> = {
 /**
  * Action-based ranges (how the range narrows when facing aggression), as the
  * share of dealt hands. -1 = position-dependent (use the opening range).
+ * These are about what the coach plays. Wider textbook figures (3-bet 8%,
+ * call a 3-bet with 12%) were measured at this table over 24 seeds x 10,000
+ * hands and made nothing: +0.1 +/- 3.0 and -2.3 +/- 2.7 bb/100.
  */
 const ACTION_RANGES: Record<string, number> = {
   'open': -1,
-  '3-bet': 8,
-  'call-3bet': 12,
-  '4-bet': 3.5,
-  'call-4bet': 5,
-  '5-bet': 1.5,
+  '3-bet': 4.5,
+  'call-3bet': 4.5,
+  '4-bet': 2,
+  'call-4bet': 2,
+  '5-bet': 1,
 }
 
 /**
@@ -224,10 +228,31 @@ function rangeInfo(position: string, action: string, hands: string[]): RangeInfo
 }
 
 /**
+ * The chart's opening range for a seat, as a percentage of dealt hands. The
+ * first seat to act is called UTG at every table size, but what it opens
+ * depends on how many are behind: four-handed it is a cutoff, five-handed a
+ * middle seat.
+ */
+export function openShare(position: string, tablePlayers = 6): number {
+  const seat = position !== 'UTG' || tablePlayers > 5 ? position : tablePlayers === 5 ? 'MP' : 'CO'
+  return OPEN_RANGES[seat] ?? OPEN_RANGES['MP']!
+}
+
+/**
+ * Whether a hand at this percentile (handPercentile) is in the chart's opening
+ * range for the seat. The coach opens by this, so its advice and the Ranges
+ * dialog cannot disagree.
+ */
+export function isOpeningHand(position: string, percentile: number, tablePlayers?: number): boolean {
+  const n = getHandsForPercentage(openShare(position, tablePlayers)).length
+  return percentile <= HAND_PERCENTILE[n - 1]! + 1e-9
+}
+
+/**
  * Returns the opening range for a position.
  */
-export function getOpenRange(position: string): RangeInfo {
-  return rangeInfo(position, 'Open raise', getHandsForPercentage(OPEN_RANGES[position] ?? OPEN_RANGES['MP']!))
+export function getOpenRange(position: string, tablePlayers?: number): RangeInfo {
+  return rangeInfo(position, 'Open raise', getHandsForPercentage(openShare(position, tablePlayers)))
 }
 
 /**
@@ -255,12 +280,12 @@ function formatActionLabel(action: string): string {
 /**
  * Returns all relevant ranges for a given position and street context.
  */
-export function getRelevantRanges(position: string, street: string): RangeInfo[] {
+export function getRelevantRanges(position: string, street: string, tablePlayers?: number): RangeInfo[] {
   const ranges: RangeInfo[] = []
 
   if (street === 'preflop') {
     // Always show the position's opening range
-    ranges.push(getOpenRange(position))
+    ranges.push(getOpenRange(position, tablePlayers))
 
     // Show escalation ranges for context
     ranges.push(getActionRange('3-bet'))
