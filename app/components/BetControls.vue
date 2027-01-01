@@ -135,13 +135,13 @@ const raiseVerb = computed(() => (isAllIn.value ? 'All-in' : canCheck.value && p
 
 <template>
   <div
-    class="w-full max-w-3xl mx-auto space-y-2.5 transition-opacity"
+    class="w-full max-w-3xl mx-auto space-y-2.5 tight:space-y-2 transition-opacity"
     :class="enabled ? 'opacity-100' : 'opacity-45 pointer-events-none'"
     :inert="!enabled"
   >
     <!-- Sizing row -->
-    <div class="flex flex-wrap items-center gap-x-2 gap-y-2">
-      <div class="mr-auto text-sm max-sm:text-xs text-gray-400 whitespace-nowrap">
+    <div class="flex flex-wrap items-center gap-x-2 gap-y-2 phone-short:justify-between phone-short:gap-x-1">
+      <div class="phone-short:hidden mr-auto text-sm max-sm:text-xs text-gray-400 whitespace-nowrap">
         <template v-if="!canCheck">
           To call <span class="font-semibold text-white tabular-nums">{{ fmt(callAmount) }}</span>
           <template v-if="potOddsPct !== null">
@@ -185,7 +185,7 @@ const raiseVerb = computed(() => (isAllIn.value ? 'All-in' : canCheck.value && p
 
         <UTooltip v-if="coachRaiseTo" :text="`The coach's size: ${fmt(coachRaiseTo)}`">
           <button
-            class="h-9 rounded-lg border px-2.5 text-sm font-semibold transition-all active:scale-[0.97]"
+            class="phone-short:hidden h-9 rounded-lg border px-2.5 text-sm font-semibold transition-all active:scale-[0.97]"
             :class="raiseAmount === clamp(coachRaiseTo)
               ? 'border-emerald-500/70 bg-emerald-700/40 text-white'
               : 'border-emerald-700/60 bg-gray-800/70 text-emerald-200 hover:border-emerald-500'"
@@ -210,7 +210,7 @@ const raiseVerb = computed(() => (isAllIn.value ? 'All-in' : canCheck.value && p
             :max="allInTo"
             :step="bb"
             aria-label="Raise size"
-            class="h-2 w-14 sm:w-36 cursor-pointer appearance-none rounded-full bg-gray-700
+            class="phone-short:hidden h-2 w-14 sm:w-36 cursor-pointer appearance-none rounded-full bg-gray-700
                    [&::-webkit-slider-thumb]:h-4 [&::-webkit-slider-thumb]:w-4 [&::-webkit-slider-thumb]:appearance-none
                    [&::-webkit-slider-thumb]:cursor-pointer [&::-webkit-slider-thumb]:rounded-full
                    [&::-webkit-slider-thumb]:border-2 [&::-webkit-slider-thumb]:border-emerald-300 [&::-webkit-slider-thumb]:bg-emerald-500"
@@ -222,7 +222,7 @@ const raiseVerb = computed(() => (isAllIn.value ? 'All-in' : canCheck.value && p
           >
             +
           </button>
-          <label class="flex h-9 items-center gap-1 rounded-lg border border-gray-700/60 bg-gray-800/70 px-2 text-sm text-gray-400 focus-within:border-emerald-500/60">
+          <label class="phone-short:hidden flex h-9 items-center gap-1 rounded-lg border border-gray-700/60 bg-gray-800/70 px-2 text-sm text-gray-400 focus-within:border-emerald-500/60">
             $
             <input
               type="number"
@@ -244,7 +244,7 @@ const raiseVerb = computed(() => (isAllIn.value ? 'All-in' : canCheck.value && p
     <div class="grid gap-2 sm:gap-3" :class="canRaise ? 'grid-cols-3' : 'grid-cols-2'">
       <button
         data-action="fold"
-        class="flex h-14 sm:h-16 items-center justify-center gap-2 rounded-xl border border-red-500/40 bg-red-800/80 text-lg sm:text-xl font-bold text-red-50 shadow-lg shadow-black/30 transition-all hover:bg-red-700/90 active:scale-[0.98]"
+        class="flex h-14 sm:h-16 tight:h-12! items-center justify-center gap-2 rounded-xl border border-red-500/40 bg-red-800/80 text-lg sm:text-xl font-bold text-red-50 shadow-lg shadow-black/30 transition-all hover:bg-red-700/90 active:scale-[0.98]"
         :class="foldAsked ? 'ring-2 ring-amber-400' : ''"
         :title="canCheck ? 'Give up the hand (checking is free, so this asks first)' : 'Give up the hand'"
         @click="emit('fold')"
@@ -254,7 +254,7 @@ const raiseVerb = computed(() => (isAllIn.value ? 'All-in' : canCheck.value && p
 
       <button
         data-action="call"
-        class="flex h-14 sm:h-16 items-center justify-center gap-2 rounded-xl border text-lg sm:text-xl font-bold shadow-lg shadow-black/30 transition-all active:scale-[0.98]"
+        class="flex h-14 sm:h-16 tight:h-12! items-center justify-center gap-2 rounded-xl border text-lg sm:text-xl font-bold shadow-lg shadow-black/30 transition-all active:scale-[0.98]"
         :class="canCheck
           ? 'border-gray-500/40 bg-gray-700/80 text-gray-50 hover:bg-gray-600/90'
           : 'border-blue-400/40 bg-blue-700/85 text-blue-50 hover:bg-blue-600/90'"
@@ -272,7 +272,7 @@ const raiseVerb = computed(() => (isAllIn.value ? 'All-in' : canCheck.value && p
       <button
         v-if="canRaise"
         data-action="raise"
-        class="flex h-14 sm:h-16 items-center justify-center gap-2 rounded-xl border text-base sm:text-xl font-bold shadow-lg shadow-black/30 transition-all active:scale-[0.98]"
+        class="flex h-14 sm:h-16 tight:h-12! items-center justify-center gap-2 rounded-xl border text-base sm:text-xl font-bold shadow-lg shadow-black/30 transition-all active:scale-[0.98]"
         :class="isAllIn
           ? 'border-amber-400/50 bg-amber-600/90 text-amber-50 hover:bg-amber-500'
           : 'border-emerald-400/40 bg-emerald-600/90 text-emerald-50 hover:bg-emerald-500'"

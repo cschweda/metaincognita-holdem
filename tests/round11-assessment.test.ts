@@ -257,6 +257,6 @@ describe('display', () => {
   })
   it('the status line is centred, so tall thinking notes do not reach the hero\'s seat', () => {
     const src = readFileSync('app/pages/index.vue', 'utf-8')
-    expect(src).toMatch(/fit:h-\[3\.25rem\] fit:shrink-0 fit:flex-nowrap fit:items-center/)
+    expect(src).toMatch(/fit:h-\[3\.25rem\] tight:h-\[2\.5rem\]! fit:shrink-0 fit:flex-nowrap fit:items-center/)
   })
 })

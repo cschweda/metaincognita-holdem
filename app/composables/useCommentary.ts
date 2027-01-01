@@ -24,6 +24,9 @@ import {
   lonFoldAssessment, normanFoldReactionQuips,
   lonChipObservation, normanChipQuips,
 } from '~/utils/commentaryQuips'
+import { opensBetting } from '~/utils/handLogView'
+import { money } from '~/utils/chipFormat'
+import { isOpeningHand, handPercentile } from '~/utils/ranges'
 import { strategicFlopObs, strategicActionObs, strategicShowdownObs, foreshadowAllowed } from '~/utils/commentaryStrategic'
 
 export type CommentaryMode = 'hero' | 'tv'
@@ -93,6 +96,7 @@ interface GS {
   heroWinAmount: Ref<number>
   handWinnerName: Ref<string>
   activePlayers: ComputedRef<PlayerState[]>
+  runout?: Ref<boolean>                              // all-in, hands face up
   positions?: ComputedRef<string[]> | Ref<string[]>  // position labels by seat index
   bb?: Ref<number> | ComputedRef<number>              // big blind amount
 }
@@ -221,7 +225,7 @@ export function useCommentary(gs: GS) {
       'deal')
     } else if (chen >= 10) {
       addHero(pick([`${cards}. Strong hand. Let's build a pot.`, `We pick up ${cards}. Premium territory.`, `${cards}. This is a raising hand.`]), 'deal')
-    } else if (chen >= 7) {
+    } else if (chen >= 7 || isOpeningHand(playerPos(h), handPercentile(h.holeCards), gs.playerStates.value.filter(p => !p.eliminated).length)) {
       addHero(pick([`${cards}. Playable in the right spot.`, `We get ${cards}. Position matters here.`, `${cards}. Decent — depends on what happens preflop.`]), 'deal')
     } else {
       addHero(pick([`${cards}. Rough start.`, `We get ${cards}. Probably a fold unless we get a free look.`, `${cards}. Not much to work with here.`]), 'deal')
@@ -353,26 +357,29 @@ export function useCommentary(gs: GS) {
     if (entry.startsWith('---') || entry.startsWith('Flop:') || entry.startsWith('Turn:') || entry.startsWith('River:')) return
 
     // ── BLINDS ──
-    const sbMatch = entry.match(/^(.+?) posts SB \$(\d+)/)
-    const bbMatch = entry.match(/^(.+?) posts BB \$(\d+)/)
+    const sbMatch = entry.match(/^(.+?) posts SB \$([\d.]+)/)
+    const bbMatch = entry.match(/^(.+?) posts BB \$([\d.]+)/)
     if (sbMatch) {
-      addHero(sbMatch[1] === hero().name ? `We post the small blind — $${sbMatch[2]}.` : `${sbMatch[1]} posts small blind $${sbMatch[2]}.`, 'action')
-      addTV(`${sbMatch[1]} posts the small blind, $${sbMatch[2]}.`, 'action', 'lon')
+      addHero(sbMatch[1] === hero().name ? `We post the small blind — ${money(+sbMatch[2])}.` : `${sbMatch[1]} posts small blind ${money(+sbMatch[2])}.`, 'action')
+      addTV(`${sbMatch[1]} posts the small blind, ${money(+sbMatch[2])}.`, 'action', 'lon')
       return
     }
     if (bbMatch) {
-      addHero(bbMatch[1] === hero().name ? `We post the big blind — $${bbMatch[2]}.` : `${bbMatch[1]} posts big blind $${bbMatch[2]}.`, 'action')
-      addTV(`${bbMatch[1]} posts the big blind, $${bbMatch[2]}.`, 'action', 'lon')
+      addHero(bbMatch[1] === hero().name ? `We post the big blind — ${money(+bbMatch[2])}.` : `${bbMatch[1]} posts big blind ${money(+bbMatch[2])}.`, 'action')
+      addTV(`${bbMatch[1]} posts the big blind, ${money(+bbMatch[2])}.`, 'action', 'lon')
       addTV(pick([`And we're off. Let the action begin.`, `Blinds are in. Time to play some poker.`, `Money in the pot. Now things get interesting.`, normanGenericQuips.pick()]), 'action', 'norman')
       return
     }
 
     const foldM = entry.match(/^(.+?) folds/)
-    const callM = entry.match(/^(.+?) calls \$(\d+)/)
-    const raiseM = entry.match(/^(.+?) raises to \$(\d+)/)
-    const betM = entry.match(/^(.+?) bets \$(\d+)/)
+    const callM = entry.match(/^(.+?) calls \$([\d.]+)/)
+    // The log says "raises to" for the first bet of a street too; called by
+    // its name here. This entry is the last in the log, so look at the ones before it.
+    const spoken = opensBetting(gs.handActionLog.value, entry) ? entry.replace(' raises to ', ' bets ') : entry
+    const raiseM = spoken.match(/^(.+?) raises to \$([\d.]+)/)
+    const betM = spoken.match(/^(.+?) bets \$([\d.]+)/)
     const checkM = entry.match(/^(.+?) checks/)
-    const allinM = entry.match(/^(.+?) goes ALL-IN \$(\d+)/)
+    const allinM = entry.match(/^(.+?) goes ALL-IN \$([\d.]+)/)
 
     // ── FOLD ──
     if (foldM) {
@@ -459,10 +466,10 @@ export function useCommentary(gs: GS) {
     // ── ALL-IN ──
     if (allinM) {
       const name = allinM[1]
-      const amount = parseInt(allinM[2])
+      const amount = parseFloat(allinM[2])
       const pl = findPl(name)
 
-      addHero(pick([`${name} goes ALL-IN! $${amount}.`, `ALL-IN from ${name}! $${amount} on the line.`, `${name} shoves $${amount}. Big decision coming.`]), 'action')
+      addHero(pick([`${name} goes ALL-IN! ${money(amount)}.`, `ALL-IN from ${name}! ${money(amount)} on the line.`, `${name} shoves ${money(amount)}. Big decision coming.`]), 'action')
 
       // Chip context for all-in
       if (pl && amount <= bbVal * 12 && lonWantsToAnalyze()) {
@@ -478,7 +485,7 @@ export function useCommentary(gs: GS) {
         const community = gs.visibleCommunity.value
         const hand = community.length >= 3 ? handStr(pl, community) : null
         if (hand && ['Straight', 'Flush', 'Full House', 'Four of a Kind', 'Straight Flush'].includes(hand)) {
-          addTV(`${name} shoves $${amount} with ${hand}!`, 'action', 'lon')
+          addTV(`${name} shoves ${money(amount)} with ${hand}!`, 'action', 'lon')
           normanSays(personalizeQuip(normanAllinQuips.pick(), name), 'action')
         } else if (pl.holeCards && chenScore(pl.holeCards) <= 4 && gs.street.value === 'preflop') {
           addTV(`${name} goes all-in with ${cardStr(pl.holeCards)}.`, 'action', 'lon')
@@ -492,17 +499,17 @@ export function useCommentary(gs: GS) {
           }
           normanSays(personalizeQuip(normanAllinJunkQuips.pick(), name), 'action')
         } else {
-          addTV(`ALL-IN from ${name}! $${amount}.`, 'action', 'lon')
+          addTV(`ALL-IN from ${name}! ${money(amount)}.`, 'action', 'lon')
           // Real call math instead of a canned pot-odds line
           if (lonWantsToAnalyze()) {
             const potNow = gs.pot.value
             const needPct = Math.round((amount / Math.max(potNow + amount, 1)) * 100)
-            addTV(`The pot sits at $${potNow}. Calling costs $${amount} — that's about ${needPct}% equity needed to continue.`, 'action', 'lon')
+            addTV(`The pot sits at ${money(potNow)}. Calling costs ${money(amount)} — that's about ${needPct}% equity needed to continue.`, 'action', 'lon')
           }
           normanSays(personalizeQuip(normanAllinQuips.pick(), name), 'action')
         }
       } else {
-        addTV(`${name} shoves for $${amount}!`, 'action', 'lon')
+        addTV(`${name} shoves for ${money(amount)}!`, 'action', 'lon')
         normanSays(personalizeQuip(normanAllinQuips.pick(), name), 'action')
       }
       return
@@ -512,14 +519,14 @@ export function useCommentary(gs: GS) {
     if (raiseM || betM) {
       const match = raiseM || betM!
       const name = match[1]
-      const amount = parseInt(match[2])
+      const amount = parseFloat(match[2])
       const pl = findPl(name)
       const per = pl ? persona(pl.name) : null
 
       addHero(pick([
-        `${name} makes it $${amount}.`,
-        `$${amount} from ${name}.`,
-        per ? `${name} ${raiseM ? 'raises' : 'bets'} $${amount}. ${per.vpip > 0.28 ? 'They play a lot of hands.' : 'Tight player raising — respect it.'}` : `${name} ${raiseM ? 'raises to' : 'bets'} $${amount}.`,
+        `${name} makes it ${money(amount)}.`,
+        `${money(amount)} from ${name}.`,
+        per ? `${name} ${raiseM ? 'raises to' : 'bets'} ${money(amount)}. ${per.vpip > 0.28 ? 'They play a lot of hands.' : 'Tight player raising — respect it.'}` : `${name} ${raiseM ? 'raises to' : 'bets'} ${money(amount)}.`,
       ]), 'action')
 
       if (pl?.holeCards) {
@@ -564,7 +571,7 @@ export function useCommentary(gs: GS) {
           // Junk raise — Mon includes position when it's notable (EP junk = very notable)
           const posNote = earlyPos && gs.street.value === 'preflop' && pos
             ? ` from ${posLabel}` : ''
-          addTV(`${name} ${raiseM ? 'raises to' : 'bets'} $${amount}${posNote} with ${cardStr(pl.holeCards)}.`, 'action', 'lon')
+          addTV(`${name} ${raiseM ? 'raises to' : 'bets'} ${money(amount)}${posNote} with ${cardStr(pl.holeCards)}.`, 'action', 'lon')
           if (earlyPos && gs.street.value === 'preflop') {
             // Mon adds position-aware critique, then Chorman reacts
             addTV(`Opening that hand from ${posLabel}? That's either a read or a mistake. Probably a mistake.`, 'action', 'lon')
@@ -585,7 +592,7 @@ export function useCommentary(gs: GS) {
           // Include position for notable preflop raises (premium from late position, etc.)
           const posNote = gs.street.value === 'preflop' && posLabel && chen >= 10 && lonWantsToAnalyze()
             ? ` from ${posLabel}` : ''
-          addTV(`${name} ${raiseM ? 'raises to' : 'bets'} $${amount}${posNote}${hand && lonWantsToAnalyze() ? ` with ${hand}` : ''}.`, 'action', 'lon')
+          addTV(`${name} ${raiseM ? 'raises to' : 'bets'} ${money(amount)}${posNote}${hand && lonWantsToAnalyze() ? ` with ${hand}` : ''}.`, 'action', 'lon')
           if (normanFeelsLikeIt()) {
             const pq = Math.random() < 0.4 ? normanPersonaQuip(name) : null
             tryStrategicNorman(
@@ -595,7 +602,7 @@ export function useCommentary(gs: GS) {
           }
         }
       } else {
-        addTV(`${name} makes it $${amount}.`, 'action', 'lon')
+        addTV(`${name} makes it ${money(amount)}.`, 'action', 'lon')
         // Mon occasionally adds a player read, pot analysis, or bot play observation
         if (lonWantsToAnalyze() && Math.random() < 0.3) {
           addTV(Math.random() < 0.35 ? lonBotPlayReads.pick() : lonPlayerReads.pick(), 'action', 'lon')
@@ -613,10 +620,10 @@ export function useCommentary(gs: GS) {
     // ── CALL ──
     if (callM) {
       const name = callM[1]
-      const amount = parseInt(callM[2])
+      const amount = parseFloat(callM[2])
       const pl = findPl(name)
 
-      addHero(pick([`${name} calls $${amount}.`, `Flat call from ${name} — $${amount}.`, `${name} puts in $${amount} to call.`]), 'action')
+      addHero(pick([`${name} calls ${money(amount)}.`, `Flat call from ${name} — ${money(amount)}.`, `${name} puts in ${money(amount)} to call.`]), 'action')
 
       if (pl?.holeCards) {
         const community = gs.visibleCommunity.value
@@ -629,15 +636,15 @@ export function useCommentary(gs: GS) {
           }
           const draws = gs.street.value !== 'river' ? detectDraws(Array.from(pl.holeCards!), community, { strict: true }) : []
           if (draws.length > 0) {
-            addTV(lonWantsToAnalyze() ? `${name} calls $${amount}, chasing the ${draws[0].type.toLowerCase()}.` : `${name} calls $${amount}.`, 'action', 'lon')
+            addTV(lonWantsToAnalyze() ? `${name} calls ${money(amount)}, chasing the ${draws[0].type.toLowerCase()}.` : `${name} calls ${money(amount)}.`, 'action', 'lon')
             normanSays(personalizeQuip(normanCallQuips.pick(), name), 'action')
             return
           }
         }
-        addTV(lonWantsToAnalyze() ? `${name} calls $${amount} with ${cardStr(pl.holeCards)}.` : `${name} calls $${amount}.`, 'action', 'lon')
+        addTV(lonWantsToAnalyze() ? `${name} calls ${money(amount)} with ${cardStr(pl.holeCards)}.` : `${name} calls ${money(amount)}.`, 'action', 'lon')
         normanSays(personalizeQuip(normanCallQuips.pick(), name), 'action')
       } else {
-        addTV(`${name} calls $${amount}.`, 'action', 'lon')
+        addTV(`${name} calls ${money(amount)}.`, 'action', 'lon')
         normanSays(personalizeQuip(normanCallQuips.pick(), name), 'action')
       }
       return
@@ -707,7 +714,7 @@ export function useCommentary(gs: GS) {
         if (textures.length > 0) addHero(`Board texture: ${textures.join(', ')}.`, 'aside')
 
         // Quick equity
-        if (numOpp >= 1) {
+        if (numOpp >= 1 && !gs.runout?.value) { // face up, the table shows the real odds
           const eq = Math.round(estimateEquity(h.holeCards, community, numOpp, 200) * 10) / 10
           addHero(`Equity vs ${numOpp} opponent${numOpp > 1 ? 's' : ''}: ~${eq}%.`, 'aside')
         }
@@ -840,7 +847,7 @@ export function useCommentary(gs: GS) {
           addHero(`${turnDraws.map(d => d.type.toLowerCase()).join(' + ')} — ${totalOuts} outs to improve.`, 'aside')
         }
 
-        if (numOpp >= 1) {
+        if (numOpp >= 1 && !gs.runout?.value) { // face up, the table shows the real odds
           const eq = Math.round(estimateEquity(h.holeCards, turnComm, numOpp, 200) * 10) / 10
           addHero(`Equity vs ${numOpp}: ~${eq}%.`, 'aside')
         }
@@ -929,7 +936,7 @@ export function useCommentary(gs: GS) {
           addHero(`Final hand: ${riverDesc}.`, 'street')
         }
 
-        if (numOpp >= 1) {
+        if (numOpp >= 1 && !gs.runout?.value) { // face up, the table shows the real odds
           const eq = Math.round(estimateEquity(h.holeCards, community, numOpp, 200) * 10) / 10
           addHero(`Final equity: ~${eq}%.`, 'aside')
         }
@@ -959,7 +966,7 @@ export function useCommentary(gs: GS) {
         }
 
         const playersLeft = activePl().length
-        if (playersLeft >= 3) addHero(`${playersLeft} players to the river. Pot is $${gs.pot.value}.`, 'aside')
+        if (playersLeft >= 3) addHero(`${playersLeft} players to the river. Pot is ${money(gs.pot.value)}.`, 'aside')
       }
 
       addTV(`River: ${riverCard}.`, 'street', 'lon')
@@ -1007,8 +1014,8 @@ export function useCommentary(gs: GS) {
     }
 
     if (heroWon) {
-      addHero(pick([`We take it down! $${amount} pot.`, `$${amount} coming our way. Nice hand.`, `We win $${amount}. Good result.`]), 'showdown')
-      addTV(`Hero wins $${amount}!`, 'showdown', 'lon')
+      addHero(pick([`We take it down! ${money(amount)} pot.`, `${money(amount)} coming our way. Nice hand.`, `We win ${money(amount)}. Good result.`]), 'showdown')
+      addTV(`Hero wins ${money(amount)}!`, 'showdown', 'lon')
       const monAnalyzedShowdown = lonWantsToAnalyze()
       if (monAnalyzedShowdown) addTV(lonShowdownAnalysis.pick(), 'showdown', 'lon')
       if (monAnalyzedShowdown && Math.random() < 0.25) {

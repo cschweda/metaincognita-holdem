@@ -26,6 +26,8 @@ const props = withDefaults(defineProps<{
   peekable?: boolean
   lastAction?: string | null
   currentBetAmount?: number
+  /** All-in with the hands face up: this hand's chance of the pot, 0 to 100. */
+  winPct?: number | null
   tilted?: boolean
   tiltSeverity?: number
 }>(), {
@@ -39,6 +41,7 @@ const props = withDefaults(defineProps<{
   peekable: false,
   lastAction: null,
   currentBetAmount: 0,
+  winPct: null,
   tilted: false,
   tiltSeverity: 0,
 })
@@ -123,6 +126,19 @@ const cardWidth = computed(() => (props.isHero ? 'w-[clamp(3.25rem,9.2cqw,6rem)]
         />
         <span v-if="folded" class="absolute inset-0 flex items-center justify-center text-xs text-red-400/70 uppercase tracking-wide font-semibold">Folded</span>
       </template>
+    </div>
+
+    <!-- Chance of winning, while an all-in is dealt out -->
+    <div
+      v-if="winPct !== null && !folded"
+      data-testid="win-pct"
+      class="absolute z-20 left-1/2 -translate-x-1/2 rounded-full border px-2 font-mono text-sm font-bold tabular-nums shadow-lg transition-colors"
+      :class="[
+        isHero ? 'top-[2.25rem] sm:top-[3rem]' : 'top-[1.5rem] max-sm:top-2',
+        winPct >= 50 ? 'border-green-400/70 bg-green-950/95 text-green-300' : 'border-gray-500/70 bg-gray-950/95 text-gray-100',
+      ]"
+    >
+      {{ Math.round(winPct) }}%
     </div>
 
     <!-- Tilt indicator -->

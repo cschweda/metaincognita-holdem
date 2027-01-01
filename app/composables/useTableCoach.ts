@@ -9,7 +9,7 @@ import type { Card } from '~/utils/cards'
 import { analyzeHand, type HandAnalysis } from '~/utils/handAnalysis'
 import { computeObservedStats, emptyObservedStats, type RecordedHandLike } from '~/utils/observedStats'
 import { readOpponent, pickFocusOpponent, raisesFacedThisStreet, FOCUS_REASON_LABEL } from '~/utils/opponentRead'
-import { coachAdvice, gradeDecision, readPreflopSituation, spotSeed, type CoachAdvice, type CoachContext, type HeroDecision } from '~/utils/coach'
+import { callOdds, coachAdvice, gradeDecision, isCallForStack, readPreflopSituation, spotSeed, type CoachAdvice, type CoachContext, type HeroDecision } from '~/utils/coach'
 import { mulberry32 } from '~/utils/rng'
 import { handPercentile } from '~/utils/ranges'
 import type { useGameState } from '~/composables/useGameState'
@@ -121,6 +121,9 @@ export function useTableCoach(o: {
   const advice = computed<CoachAdvice | null>(() => {
     const hero = gs.hero.value
     if (!analysis.value || !hero || hero.folded || !gs.dealt.value || gs.street.value === 'showdown') return null
+    // Nothing left to decide: the hero is all-in, or has acted and nobody has
+    // raised since. (It used to advise CHECK against the hero's own shove.)
+    if (gs.runout.value || hero.chips <= 0 || (gs.needsToAct.value.size > 0 && !gs.needsToAct.value.has(hero.id))) return null
     const target = autoFocus.value ? opponents.value.find(x => x.name === autoFocus.value!.name)?.read ?? null : null
     return coachAdvice(analysis.value, {
       street: gs.street.value,
@@ -141,6 +144,25 @@ export function useTableCoach(o: {
       imageBlend: o.imageBlend,
       handPct: gs.heroHoleCards.value ? handPercentile(gs.heroHoleCards.value as [Card, Card]) : undefined,
       fmt: o.fmt,
+    })
+  })
+
+  // ── The price of the call, as the numbers panel shows it ──
+  const odds = computed(() => {
+    const hero = gs.hero.value
+    const hole = gs.heroHoleCards.value as [Card, Card] | null
+    if (!analysis.value || !hero || !hole || gs.toCall.value <= 0) return null
+    const pre = preflopSituation.value
+    const allInCall = isCallForStack(gs.toCall.value, hero.chips) || !gs.heroCanRaise.value
+    return callOdds({
+      street: gs.street.value,
+      equity: analysis.value.equityVsRange,
+      needed: analysis.value.potOddsNeeded,
+      allInCall,
+      raisers: pre && pre.raises > 0
+        ? { handPct: handPercentile(hole), raises: pre.raises, callers: pre.callers, betBB: gs.currentBet.value / o.bb.value, allIn: allInCall, allIns: pre.allIns }
+        : null,
+      action: advice.value?.action,
     })
   })
 
@@ -169,5 +191,5 @@ export function useTableCoach(o: {
     lastFocusName.value = null
   }
 
-  return { mode, analysis, opponents, focus, pin, advice, reviews, tally, noteDecision, startHand, startSession }
+  return { mode, analysis, opponents, focus, pin, advice, odds, reviews, tally, noteDecision, startHand, startSession }
 }

@@ -36,7 +36,8 @@ import { shuffle } from '~/utils/shuffle'
 import { isPro as isProBot } from '~/utils/botDescriptions'
 import { useTableCoach } from '~/composables/useTableCoach'
 import { useTableSound } from '~/composables/useTableSound'
-import { CHIP_FORMAT_KEY, formatChips, signedMoney, type ChipUnit } from '~/utils/chipFormat'
+import { CHIP_FORMAT_KEY, formatChips, money, signedMoney, type ChipUnit } from '~/utils/chipFormat'
+import { runoutOdds } from '~/utils/runoutOdds'
 import { cleanHeroName, uniqueSeatNames } from '~/utils/seatNames'
 import type { CoachAction } from '~/utils/coach'
 import type { PanelDialog } from '~/components/StatsPanel.vue'
@@ -268,6 +269,34 @@ const splitSharers = ref<number[]>([])
 
 const queuedAction = ref<string | null>(null)
 
+// ─── All-in: the hands are face up while the board is dealt out ──
+// Each seat's chance of the pot, by seat. Empty outside a runout.
+const runoutPct = computed<Record<number, number>>(() => {
+  if (!gs.runout.value || gs.street.value === 'showdown') return {}
+  const live = gs.activePlayers.value.filter(p => p.holeCards)
+  if (live.length < 2) return {}
+  const pct = runoutOdds(live.map(p => p.holeCards!), gs.visibleCommunity.value)
+  return Object.fromEntries(live.map((p, i) => [p.id, pct[i]!]))
+})
+/** The hero has chips in and no decision left: waiting on a call, or on the board. */
+const heroAllIn = computed(() => gs.dealt.value && gs.street.value !== 'showdown'
+  && !!gs.hero.value && !gs.hero.value.folded && (gs.hero.value.chips <= 0 || gs.runout.value))
+
+// ─── Leaving in the middle of a hand ──────────────────────────
+// Chips already in the pot stay there, so the first press asks.
+const leaveAsked = ref(false)
+const chipsAtRisk = computed(() => (gs.dealt.value && gs.street.value !== 'showdown' && gs.hero.value && !gs.hero.value.folded
+  ? gs.hero.value.totalInvested : 0))
+function pressLeave() {
+  if (chipsAtRisk.value > 0) leaveAsked.value = true
+  else leaveTable()
+}
+function leaveTable() {
+  leaveAsked.value = false
+  if (careerMode.value) endCareerSession('leave')
+  else backToSetup()
+}
+
 // The hero's real result for the hand just finished: stack after the pots
 // were awarded minus stack at the deal. Right for split and side pots, where
 // "the pot minus what I put in" is not what the hero actually received.
@@ -395,7 +424,7 @@ const engine = useGameEngine({
     }
     const lastAggressor = gs.playerStates.value.find(o =>
       !o.folded && !o.eliminated && gs.currentBet.value > 0 && o.betThisRound === gs.currentBet.value
-      && (o.lastAction === 'raise' || o.lastAction === 'all-in'))
+      && (o.lastAction === 'bet' || o.lastAction === 'raise' || o.lastAction === 'all-in'))
 
     return decideBotAction(
       profile,
@@ -1054,6 +1083,7 @@ watch(() => gs.waitingForHero.value, (isHeroTurn) => {
 // tool that cannot click can capture a table with reads on the opponents.
 //   &stop=flop|turn|river  stop at the hero's turn on that street
 //   &stop=showdown         stop at a showdown the hero is part of
+//   &stop=runout           shove until called, stop with the hands face up
 //   &seed=7                seed Math.random, so the same URL gives the same table
 //   &hero=nit|maniac       play a style instead of the coach's advice
 //   &then=review&open=12   afterwards, open the hand review (on hand 12)
@@ -1095,8 +1125,10 @@ if (import.meta.dev) {
         if (canDealNext()) dealNewHand()
         return
       }
+      if (stopAt === 'runout' && gs.runout.value && !gs.hero.value?.folded) return finish()
       if (!gs.heroTurn.value) return
       const street = gs.street.value
+      if (warm && stopAt === 'runout') { if (gs.heroCanRaise.value) heroRaise(gs.maxRaise.value + gs.hero.value!.betThisRound); else heroCall(); return }
       if (warm && (stopAt === 'any' || stopAt === street)) return finish()
       const advice = coach.advice.value
       // Once warm, stay in cheaply so the hand reaches the street asked for
@@ -1143,7 +1175,7 @@ if (import.meta.dev) {
           </div>
           <div class="flex justify-between">
             <span class="text-gray-400">Stack</span>
-            <span class="text-white font-mono">${{ gs.hero.value?.chips || 0 }}</span>
+            <span class="text-white font-mono">{{ money(gs.hero.value?.chips || 0) }}</span>
           </div>
           <div class="flex justify-between">
             <span class="text-gray-400">Profit</span>
@@ -1178,7 +1210,7 @@ if (import.meta.dev) {
           </div>
           <div class="flex justify-between">
             <span class="text-gray-400">Final result</span>
-            <span class="text-red-400 font-mono">-${{ session.startingStack }}</span>
+            <span class="text-red-400 font-mono">-{{ money(session.startingStack) }}</span>
           </div>
         </div>
         <div class="flex gap-3 justify-center">
@@ -1186,7 +1218,7 @@ if (import.meta.dev) {
             Back to Career
           </UButton>
           <UButton v-if="!careerMode && config.session.rebuyEnabled" color="primary" size="lg" @click="handleRebuy">
-            Re-buy (${{ startingStack }})
+            Re-buy ({{ money(startingStack) }})
           </UButton>
           <UButton v-if="!careerMode" variant="outline" color="neutral" size="lg" @click="backToSetup">
             End Session
@@ -1206,13 +1238,13 @@ if (import.meta.dev) {
     <!-- Game Table -->
     <div v-else-if="phase === 'table'" class="p-3 sm:p-4 fit:flex fit:h-[calc(100dvh-2.25rem)] fit:flex-col fit:overflow-hidden fit:py-3">
       <!-- Top bar -->
-      <div class="flex flex-wrap items-center gap-x-2 gap-y-2 mb-3 max-w-[110rem] mx-auto fit:mb-2 fit:w-full fit:max-w-[140rem] fit:shrink-0">
+      <div class="flex flex-wrap items-center gap-x-2 max-sm:gap-x-1.5 gap-y-2 mb-3 max-sm:mb-1 max-w-[110rem] mx-auto fit:mb-2 fit:w-full fit:max-w-[140rem] fit:shrink-0">
         <UButton
           variant="outline"
           color="neutral"
           size="sm"
           icon="i-lucide-arrow-left"
-          @click="careerMode ? endCareerSession('leave') : backToSetup()"
+          @click="pressLeave"
         >
           <span class="max-sm:sr-only">{{ careerMode ? 'Leave table' : 'Setup' }}</span>
         </UButton>
@@ -1268,7 +1300,7 @@ if (import.meta.dev) {
                 :key="u"
                 role="radio"
                 :aria-checked="chipUnit === u"
-                class="px-2.5 py-1 rounded-md text-xs font-semibold transition-colors"
+                class="px-2.5 max-sm:px-1.5 py-1 rounded-md text-xs font-semibold transition-colors"
                 :class="chipUnit === u ? 'bg-gray-600 text-white' : 'text-gray-400 hover:text-gray-200'"
                 @click="chipUnit = u"
               >
@@ -1292,7 +1324,7 @@ if (import.meta.dev) {
             <button
               role="switch"
               :aria-checked="autoDeal"
-              class="flex items-center gap-2 rounded-lg border border-gray-700/60 bg-gray-800/70 px-2.5 py-1.5 text-xs font-semibold text-gray-200 hover:border-gray-500"
+              class="flex items-center gap-2 rounded-lg border border-gray-700/60 bg-gray-800/70 px-2.5 max-sm:px-1.5 py-1.5 text-xs font-semibold text-gray-200 hover:border-gray-500"
               @click="autoDeal = !autoDeal"
             >
               <span class="relative inline-block h-3.5 w-6 rounded-full transition-colors" :class="autoDeal ? 'bg-emerald-500' : 'bg-gray-600'">
@@ -1307,7 +1339,7 @@ if (import.meta.dev) {
               <span class="max-sm:sr-only">Session</span>
             </UButton>
           </UTooltip>
-          <UTooltip text="Standard opening and re-raising ranges for your position">
+          <UTooltip text="Opening and re-raising ranges for your position, as the coach plays them">
             <UButton variant="outline" color="neutral" size="sm" icon="i-lucide-grid-3x3" @click="panelDialog = 'ranges'">
               <span class="max-sm:sr-only">Ranges</span>
             </UButton>
@@ -1402,7 +1434,7 @@ if (import.meta.dev) {
                 :chips="gs.playerStates.value[seatIndex].chips"
                 :position="positions[seatIndex] || ''"
                 :hole-cards="gs.playerStates.value[seatIndex].holeCards"
-                :show-cards="gs.playerStates.value[seatIndex].isHero || (gs.street.value === 'showdown' && !gs.playerStates.value[seatIndex].folded) || (commentary.enabled.value && commentary.mode.value === 'tv')"
+                :show-cards="gs.playerStates.value[seatIndex].isHero || ((gs.street.value === 'showdown' || gs.runout.value) && !gs.playerStates.value[seatIndex].folded) || (commentary.enabled.value && commentary.mode.value === 'tv')"
                 :is-hero="gs.playerStates.value[seatIndex].isHero"
                 :is-active="gs.activeSeat.value === seatIndex"
                 :folded="gs.playerStates.value[seatIndex].folded"
@@ -1410,6 +1442,7 @@ if (import.meta.dev) {
                 :eliminated="gs.playerStates.value[seatIndex].eliminated"
                 :stake-level="settings?.stakeLevel || 3"
                 :peekable="!gs.playerStates.value[seatIndex].isHero && !gs.playerStates.value[seatIndex].folded"
+                :win-pct="runoutPct[seatIndex] ?? null"
                 :last-action="gs.playerStates.value[seatIndex].lastAction"
                 :current-bet-amount="gs.playerStates.value[seatIndex].currentBetAmount"
                 :tilted="gs.playerStates.value[seatIndex].tilt.tilted"
@@ -1428,7 +1461,7 @@ if (import.meta.dev) {
                taller (a bot's thinking notes) stays centred on the row and
                spills evenly into the gap above and the dock below; anchored
                to the bottom it reached the hero's seat. -->
-          <div class="relative z-10 flex min-h-[3.25rem] flex-wrap items-center justify-center gap-x-3 gap-y-2 fit:h-[3.25rem] fit:shrink-0 fit:flex-nowrap fit:items-center">
+          <div class="relative z-10 flex min-h-[3.25rem] flex-wrap items-center justify-center gap-x-3 gap-y-2 fit:h-[3.25rem] tight:h-[2.5rem]! fit:shrink-0 fit:flex-nowrap fit:items-center">
             <!-- Paused -->
             <div
               v-if="engine.paused.value"
@@ -1455,9 +1488,20 @@ if (import.meta.dev) {
               </span>
             </div>
 
+            <!-- All-in: the board is being dealt out -->
+            <div
+              v-else-if="gs.runout.value && gs.street.value !== 'showdown'"
+              role="status"
+              class="inline-flex items-center gap-2 rounded-full border border-amber-500/60 bg-amber-900/40 px-5 py-2 text-sm font-bold text-amber-200 sm:text-base"
+            >
+              All-in
+              <span v-if="runoutPct[0] !== undefined" class="font-normal text-amber-100/90">— you win <span class="font-mono font-bold tabular-nums">{{ Math.round(runoutPct[0]) }}%</span> of the time from here</span>
+              <span v-else class="font-normal text-amber-100/90">— the rest of the board is dealt out</span>
+            </div>
+
             <!-- Bot thinking -->
             <div
-              v-else-if="gs.dealt.value && gs.street.value !== 'showdown' && gs.activePlayers.value.length > 1 && gs.activeSeat.value >= 0"
+              v-else-if="gs.dealt.value && gs.street.value !== 'showdown' && gs.activePlayers.value.length > 1 && gs.activeSeat.value > 0"
               class="bg-gray-900/80 backdrop-blur-sm border border-gray-700/50 rounded-2xl px-5 py-2 shadow-lg max-w-md"
             >
               <!-- Header: name + dots -->
@@ -1506,7 +1550,7 @@ if (import.meta.dev) {
 
             <!-- Pre-action buttons (when not hero's turn yet) -->
             <div
-              v-else-if="!gs.heroTurn.value && !gs.hero.value?.folded && gs.street.value !== 'showdown' && gs.dealt.value"
+              v-else-if="!gs.heroTurn.value && !gs.hero.value?.folded && !heroAllIn && gs.street.value !== 'showdown' && gs.dealt.value"
               class="flex gap-2"
             >
               <UTooltip text="Folds to a bet when it's your turn, or checks if checking is free. Click cancel to change your mind.">
@@ -1528,9 +1572,9 @@ if (import.meta.dev) {
                fitted layout that space is one fixed height (two rows of sizing
                controls plus the buttons), whatever is in it, so the table above
                never changes size between bets -->
-          <div class="flex min-h-[7.5rem] items-start justify-center fit:h-[10rem] fit:shrink-0 fit:items-end">
+          <div data-dock class="sticky bottom-0 z-20 -mx-3 flex min-h-[7.5rem] phone-short:min-h-0 items-start justify-center bg-gray-950/95 px-3 pt-1.5 pb-2 fit:static fit:mx-0 fit:h-[10rem] fit:shrink-0 fit:items-end fit:bg-transparent fit:p-0 tight:h-[8.5rem]!">
             <BetControls
-              v-if="gs.dealt.value && gs.street.value !== 'showdown' && gs.hero.value && !gs.hero.value.folded"
+              v-if="gs.dealt.value && gs.street.value !== 'showdown' && gs.hero.value && !gs.hero.value.folded && !heroAllIn"
               v-model:amount="raiseAmount"
               :pot="gs.pot.value"
               :to-call="gs.toCall.value"
@@ -1548,6 +1592,10 @@ if (import.meta.dev) {
               @call="heroCall"
               @raise="heroRaise"
             />
+
+            <p v-else-if="heroAllIn" class="self-center text-sm text-gray-300 fit:mb-5 fit:self-end">
+              {{ gs.runout.value ? 'No more betting: the board decides it.' : 'You are all-in. Waiting for the others to call or fold.' }}
+            </p>
 
             <p
               v-else-if="gs.dealt.value && gs.street.value !== 'showdown' && gs.hero.value?.folded"
@@ -1646,7 +1694,7 @@ if (import.meta.dev) {
               size="lg"
               @click="() => endCareerSession('leave')"
             >
-              Leave table (bank ${{ gs.hero.value?.chips ?? 0 }})
+              Leave table (bank {{ money(gs.hero.value?.chips ?? 0) }})
             </UButton>
           </div>
           </div>
@@ -1660,6 +1708,9 @@ if (import.meta.dev) {
             :dialog="panelDialog"
             @update:dialog="panelDialog = $event"
             :advice="coach.advice.value"
+            :odds="coach.odds.value"
+            :runout-pct="runoutPct[0] ?? null"
+            :table-players="gs.playerStates.value.filter(p => !p.eliminated).length"
             :reviews="coach.reviews.value"
             :tally="coach.tally.value"
             :opponents="coach.opponents.value"
@@ -1707,8 +1758,17 @@ if (import.meta.dev) {
         @reset="resetBotToDefault"
       />
 
+      <UModal v-model:open="leaveAsked" title="Leave in the middle of a hand?" :description="chipsAtRisk > 0 ? `You have ${formatPot(chipsAtRisk)} in this pot, and it stays there if you leave now.` : 'The hand is over: nothing is lost by leaving now.'">
+        <template #footer>
+          <UButton color="primary" @click="() => { leaveAsked = false }">Finish the hand</UButton>
+          <UButton variant="outline" color="error" data-testid="leave-anyway" @click="leaveTable">
+            {{ careerMode ? `Leave with ${formatPot(gs.hero.value?.chips ?? 0)}` : 'Leave anyway' }}
+          </UButton>
+        </template>
+      </UModal>
+
       <!-- Footer -->
-      <div class="flex items-center justify-center gap-4 py-4 mt-4 border-t border-gray-800/40 text-xs text-gray-400 fit:mt-1 fit:shrink-0 fit:border-0 fit:py-0">
+      <div class="flex items-center justify-center gap-4 py-4 mt-4 border-t border-gray-800/40 text-xs text-gray-400 fit:mt-1 fit:shrink-0 fit:border-0 fit:py-0 tight:hidden">
         <NuxtLink to="/bots" class="hover:text-gray-400 transition-colors">Bots</NuxtLink>
         <span>&middot;</span>
         <NuxtLink to="/analysis" class="hover:text-gray-400 transition-colors">Bot Analysis</NuxtLink>

@@ -467,7 +467,7 @@ function resultClass(result: string): string {
                 :chips="gs.playerStates.value[seatIndex].chips"
                 :position="positions[seatIndex] || ''"
                 :hole-cards="gs.playerStates.value[seatIndex].holeCards"
-                :show-cards="gs.playerStates.value[seatIndex].isHero"
+                :show-cards="gs.playerStates.value[seatIndex].isHero || (gs.runout.value && !gs.playerStates.value[seatIndex].folded)"
                 :is-hero="gs.playerStates.value[seatIndex].isHero"
                 :is-active="gs.activeSeat.value === seatIndex"
                 :folded="gs.playerStates.value[seatIndex].folded"

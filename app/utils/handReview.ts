@@ -11,6 +11,7 @@
  * Everything read from localStorage is untrusted: readStoredSession keeps
  * only hands with the shape the rest of this file relies on.
  */
+import { formatChips } from './chipFormat'
 import type { Card } from './cards'
 import { displayCard } from './cards'
 import { toPokerStarsFormat } from './pokerStarsExport'
@@ -120,7 +121,7 @@ export function readStoredSession(raw: string | null | undefined): ReviewSession
 
 // ── Titles ──────────────────────────────────────────────────────────────
 
-const money = (n: number) => `$${Math.abs(Math.round(n * 100) / 100)}`
+const money = (n: number) => formatChips(Math.abs(Math.round(n * 100) / 100))
 const STREET_BY_CARDS = ['before the flop', 'before the flop', 'before the flop', 'on the flop', 'on the turn', 'on the river']
 
 const SUIT_OF: Record<string, Card['suit']> = { '♠': 'spades', '♥': 'hearts', '♦': 'diamonds', '♣': 'clubs', 's': 'spades', 'h': 'hearts', 'd': 'diamonds', 'c': 'clubs' }
@@ -288,24 +289,24 @@ export interface HandReview {
 }
 
 const ACTION_TEXT: Record<PSAction['type'], (a: PSAction) => string> = {
-  'sb': a => `posts the small blind $${a.amount}`,
-  'bb': a => `posts the big blind $${a.amount}`,
+  'sb': a => `posts the small blind ${money(a.amount ?? 0)}`,
+  'bb': a => `posts the big blind ${money(a.amount ?? 0)}`,
   'fold': () => 'folds',
   'check': () => 'checks',
-  'call': a => `calls $${a.amount}`,
-  'bet': a => `bets $${a.amount}`,
-  'raise': a => `raises to $${a.amount}`,
-  'all-in': a => `is all-in for $${a.amount}`,
+  'call': a => `calls ${money(a.amount ?? 0)}`,
+  'bet': a => `bets ${money(a.amount ?? 0)}`,
+  'raise': a => `raises to ${money(a.amount ?? 0)}`,
+  'all-in': a => `is all-in for ${money(a.amount ?? 0)}`,
 }
 const ACTION_TEXT_YOU: Record<PSAction['type'], (a: PSAction) => string> = {
-  'sb': a => `post the small blind $${a.amount}`,
-  'bb': a => `post the big blind $${a.amount}`,
+  'sb': a => `post the small blind ${money(a.amount ?? 0)}`,
+  'bb': a => `post the big blind ${money(a.amount ?? 0)}`,
   'fold': () => 'fold',
   'check': () => 'check',
-  'call': a => `call $${a.amount}`,
-  'bet': a => `bet $${a.amount}`,
-  'raise': a => `raise to $${a.amount}`,
-  'all-in': a => `are all-in for $${a.amount}`,
+  'call': a => `call ${money(a.amount ?? 0)}`,
+  'bet': a => `bet ${money(a.amount ?? 0)}`,
+  'raise': a => `raise to ${money(a.amount ?? 0)}`,
+  'all-in': a => `are all-in for ${money(a.amount ?? 0)}`,
 }
 const LABEL = { preflop: 'Preflop', flop: 'Flop', turn: 'Turn', river: 'River' } as const
 

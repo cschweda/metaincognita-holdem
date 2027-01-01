@@ -63,8 +63,8 @@ const seats = computed(() => {
 <template>
   <div
     data-table
-    class="@container relative w-full max-w-5xl aspect-[16/10] mx-auto max-sm:aspect-auto max-sm:h-[clamp(var(--least),calc(100dvh-22.5rem),36rem)]"
-    :style="{ '--least': playerCount >= 7 ? '29rem' : '25rem' }"
+    class="@container relative w-full max-w-5xl aspect-[16/10] mx-auto max-sm:aspect-auto max-sm:h-[clamp(var(--least),calc(100dvh-20rem),36rem)]"
+    :style="{ '--least': playerCount >= 7 ? '29rem' : '21rem' }"
   >
     <!-- Outer rail (walnut) -->
     <div

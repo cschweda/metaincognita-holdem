@@ -9,6 +9,14 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ### Changed
 
+- **All-ins are turned up** (`app/utils/runoutOdds.ts`, `runout` in `useGameState.ts`): once the last call is in, every live hand is face up with its chance of the pot, and the board comes slower.
+- **The coach opens by the range chart**, and the chart knows the table size (`app/utils/ranges.ts`). The heads-up button opens 85%, not 42%; the re-raise rows are what the coach plays.
+- **The numbers panel agrees with the coach** (`callOdds` in `app/utils/coach.ts`): a raise before the flop is priced against the hands that raise, not random ones.
+- **Leaving a table mid-hand asks first** and says what stays in the pot.
+- **Short windows**: the table page fits from 632 px tall, phones with the browser bars showing get one row of sizes, and otherwise the action buttons stay at the bottom of the window.
+- Amounts are written in full ($1.25, $1.50) in the commentary, hand log and results, and follow the BB switch in the log and results. The first bet of a street is called a bet.
+- After the hero shoves, the page no longer says "Hero is thinking" or offers advice.
+
 - Game sounds are a little louder than the casino crowd, as they are when you stand at the table. The quieter ones (chips, clicks, buttons) no longer get lost in it.
 
 

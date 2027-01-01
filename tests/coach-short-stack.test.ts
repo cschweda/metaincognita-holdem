@@ -179,7 +179,7 @@ describe('facing a raise with a short stack: all-in or fold, never a call', () =
 })
 
 describe('the rules leave a deep stack alone', () => {
-  it('at 100 big blinds the advice is the same with and without the hand rank, except against all-ins', () => {
+  it('at 100 big blinds the advice is the same with and without the hand rank once there is a raise, except against all-ins', () => {
     const rng = mulberry32(5)
     let checked = 0
     for (let i = 0; i < 400; i++) {
@@ -187,8 +187,9 @@ describe('the rules leave a deep stack alone', () => {
       const b = 2 + Math.floor(rng() * 13)
       const hole: [Card, Card] = [{ rank: a, suit: 'spades' }, { rank: b, suit: a === b || rng() < 0.7 ? 'hearts' : 'spades' }]
       const pos = ['UTG', 'MP', 'CO', 'BTN', 'SB', 'BB'][Math.floor(rng() * 6)]!
-      const raises = Math.floor(rng() * 3)
-      const toCall = raises === 0 ? 2 : raises === 1 ? 6 : 18
+      // First in, the opening chart decides, and it needs the rank (round21-agreement)
+      const raises = 1 + Math.floor(rng() * 2)
+      const toCall = raises === 1 ? 6 : 18
       const ctx: CoachContext = { street: 'preflop', position: pos, pot: 3 + toCall, toCall, heroBet: 0, heroChips: 200, bb: 2, minRaise: toCall * 2, canRaise: true, preflop: pre({ raises }) }
       const an = analyzeHand(hole, [], 'preflop', 3, pos, toCall, mulberry32(i), ctx.pot, { bb: 2, heroChips: 200 })
       const plain = coachAdvice(an, ctx)
