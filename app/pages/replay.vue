@@ -20,6 +20,7 @@ import type { PlayerHand } from '~/composables/useSessionStats'
 import { useGameState } from '~/composables/useGameState'
 import { useGameEngine } from '~/composables/useGameEngine'
 import { useTableSound } from '~/composables/useTableSound'
+import { useTableMotion } from '~/composables/useTableMotion'
 import type { PlayerState } from '~/composables/useGameState'
 
 // ─── Route Query ──────────────────────────────────────────────
@@ -160,6 +161,9 @@ useTableSound({
   heroNet: () => replayResult.value?.profit ?? 0,
   bb: () => bb.value,
 })
+const pokerTable = shallowRef<{ $el: HTMLElement } | null>(null)
+let paidSeats: number[] = []
+useTableMotion({ gs, table: pokerTable, winners: () => paidSeats })
 
 // ─── Bot profiles from original player names ──────────────────
 // The opponent you actually faced: the recorded preset (display names are
@@ -255,6 +259,7 @@ function endHand() {
   let heroAward: number | null = null
   if (gs.activePlayers.value.length === 1) {
     winnerId = gs.activePlayers.value[0].id
+    paidSeats = [winnerId]
     gs.activePlayers.value[0].chips += gs.pot.value
   } else {
     const community = gs.allCommunity.value.slice(0, 5)
@@ -269,6 +274,7 @@ function endHand() {
       gs.dealerSeat.value,
       chipUnitFor(bb.value),
     )
+    paidSeats = [...awards.keys()]
     let maxAward = 0
     for (const [pid, amount] of awards) {
       gs.playerStates.value[pid].chips += amount
@@ -438,7 +444,7 @@ function resultClass(result: string): string {
       <!-- Main layout -->
       <div class="flex flex-col lg:flex-row gap-4 max-w-7xl mx-auto items-start">
         <div class="flex-1 min-w-0 space-y-4">
-          <PokerTable :player-count="playerCount">
+          <PokerTable ref="pokerTable" :player-count="playerCount">
             <template #community>
               <PlayingCard
                 v-for="(card, i) in gs.visibleCommunity.value"

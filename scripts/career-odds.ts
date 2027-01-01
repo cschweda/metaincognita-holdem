@@ -11,6 +11,7 @@
  *   HANDS_OUT=/tmp/hands yarn probe:career solid 10000 24
  *   yarn probe:career-odds /tmp/hands solid
  *   yarn probe:career-odds /tmp/hands solid 300 10   # hands a session, buy-ins to move up
+ *   yarn probe:career-odds /tmp/hands solid 100 5 250 # and the starting bankroll in dollars
  *
  * A session is 100 hands unless given, or ends when the stack is gone. Career
  * ends: Nosebleed reached, broke, or 30,000 hands.
@@ -47,9 +48,9 @@ export function playCareer(draw: DrawHand, rng: () => number, sessionHands = 100
 }
 
 function main() {
-  const [dir, hero = 'solid', session = '100', buyIns] = process.argv.slice(2).filter(a => !a.endsWith('career-odds.ts'))
-  if (!dir) throw new Error('usage: yarn probe:career-odds DIR [solid|coach] [hands a session] [buy-ins to move up]')
-  const cfg = { ...config.career, promoteBuyIns: buyIns ? Number(buyIns) : config.career.promoteBuyIns }
+  const [dir, hero = 'solid', session = '100', buyIns, start] = process.argv.slice(2).filter(a => !a.endsWith('career-odds.ts'))
+  if (!dir) throw new Error('usage: yarn probe:career-odds DIR [solid|coach] [hands a session] [buy-ins to move up] [starting bankroll]')
+  const cfg = { ...config.career, promoteBuyIns: buyIns ? Number(buyIns) : config.career.promoteBuyIns, startingBankroll: start ? Number(start) : config.career.startingBankroll }
   const pools: Record<number, number[][]> = {}
   for (const f of readdirSync(dir).filter(f => f.startsWith(`${hero}-`)).sort()) {
     ;(pools[Number(f.split('-')[1])] ??= []).push(JSON.parse(readFileSync(`${dir}/${f}`, 'utf8')) as number[])
@@ -61,6 +62,7 @@ function main() {
   const tops: number[] = []
   const busts: number[] = []
   const climb: number[] = []
+  const ruin: number[] = []
   for (let g = 0; g < GROUPS; g++) {
     const seeds: Record<number, number[][]> = {}
     for (const t of Object.keys(pools).map(Number)) seeds[t] = pools[t]!.map(() => pick(pools[t]!))
@@ -69,7 +71,7 @@ function main() {
     for (let c = 0; c < CAREERS; c++) {
       const r = playCareer(tier => pick(pick(seeds[tier]!)), rng, Number(session), cfg)
       if (r.end === 'top') { top++; climb.push(r.hands) }
-      if (r.end === 'bust') bust++
+      if (r.end === 'bust') { bust++; ruin.push(r.hands) }
     }
     tops.push(top / CAREERS * 100)
     busts.push(bust / CAREERS * 100)
@@ -83,7 +85,7 @@ function main() {
     const sd = Math.sqrt(mean(all.map(v => (v - m) ** 2)))
     console.log(`tier ${t}  ${all.length} hands  ${(m * 100).toFixed(1)} bb/100 ± ${(sd * 100 / Math.sqrt(all.length)).toFixed(1)}  swing ${(sd * 10).toFixed(0)} bb per 100 hands`)
   }
-  console.log(`${hero}, sessions of ${session}, move up at ${cfg.promoteBuyIns}: Nosebleed ${show(tops)}, median ${at(climb, 0.5)} hands; broke ${show(busts)}`)
+  console.log(`${hero}, sessions of ${session}, move up at ${cfg.promoteBuyIns}, start $${cfg.startingBankroll}: Nosebleed ${show(tops)}, median ${at(climb, 0.5)} hands; broke ${show(busts)}, median ${at(ruin, 0.5)} hands, within 1,000 hands ${(ruin.filter(h => h <= 1000).length / (GROUPS * CAREERS) * 100).toFixed(0)}%`)
 }
 
 if (process.env.CAREER_ODDS) main()
