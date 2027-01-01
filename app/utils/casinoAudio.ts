@@ -64,21 +64,27 @@ export function onSoundChange(f: () => void): () => void {
 }
 
 // ── Starting up ─────────────────────────────────────────────────────────────
-/** Once per page load. The first click or key press starts the audio, and a
- *  hidden tab goes quiet. Returns the way to undo it. */
+// Not every touch counts (a scroll on a phone is refused), and a phone can take the sound
+// away again later. So these are listened to for as long as the page is open.
+const GESTURES = ['pointerdown', 'pointerup', 'touchend', 'click', 'keydown'] as const
+const LISTEN = { capture: true, passive: true }
+
+/** Once per page load. The first click or key press starts the audio, later ones bring
+ *  it back if it stopped, and a hidden tab goes quiet. Returns the way to undo it. */
 export function initCasinoAudio(): () => void {
   if (typeof window === 'undefined') return () => {}
   const hide = (): void => {
     if (ctx === null) return
     void (document.hidden ? ctx.suspend() : ctx.resume())
+    clock = null
   }
-  window.addEventListener('pointerdown', unlockAudio, { capture: true })
-  window.addEventListener('keydown', unlockAudio, { capture: true })
+  for (const g of GESTURES) window.addEventListener(g, wakeAudio, LISTEN)
   document.addEventListener('visibilitychange', hide)
+  window.addEventListener('pageshow', hide) // back from another page, kept in memory
   return () => {
-    window.removeEventListener('pointerdown', unlockAudio, { capture: true })
-    window.removeEventListener('keydown', unlockAudio, { capture: true })
+    for (const g of GESTURES) window.removeEventListener(g, wakeAudio, LISTEN)
     document.removeEventListener('visibilitychange', hide)
+    window.removeEventListener('pageshow', hide)
   }
 }
 
@@ -101,9 +107,32 @@ export function unlockAudio(): void {
       floorBus.gain.value = 0
       floorBus.connect(limiter)
     }
-    if (ctx.state === 'suspended' && !document.hidden) void ctx.resume()
+    // not just 'suspended': an iPhone calls it 'interrupted' after a call or a locked screen
+    if (ctx.state !== 'running' && !document.hidden) void ctx.resume()
     syncCrowd()
   } catch { /* Web Audio unavailable: play on in silence */ }
+}
+
+/** The sound clock when last looked at, to catch one that has stopped. */
+let clock: { at: number, sound: number } | null = null
+
+/** For every click, tap and key. An iPhone can also say the sound is running when it has
+ *  stopped: then its clock stands still, and only stopping and starting it again helps. */
+export function wakeAudio(): void {
+  if (ctx === null || ctx.state !== 'running') {
+    unlockAudio()
+    clock = null
+    return
+  }
+  const at = performance.now()
+  if (clock !== null && at - clock.at < 300) return // too soon to tell
+  if (clock !== null && ctx.currentTime === clock.sound) {
+    void ctx.suspend()
+    void ctx.resume()
+    clock = null
+    return
+  }
+  clock = { at, sound: ctx.currentTime }
 }
 
 // ── The crowd ───────────────────────────────────────────────────────────────
