@@ -21,5 +21,8 @@ export default defineConfig({
     // The engine suites are pure math and run fastest with no DOM. Component
     // tests opt into one per-file with `@vitest-environment happy-dom`.
     environment: 'node',
+    // Many tests simulate thousands of hands. On GitHub's machines some take
+    // just under the default 5 seconds, and one went over on a slow day.
+    testTimeout: 30_000,
   },
 })
